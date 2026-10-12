@@ -1,0 +1,89 @@
+"""Backfill Polymarket's public trade prints for fight winner markets to Parquet.
+
+Layout under the output directory:
+
+    fights.parquet
+    trades/{slug}.parquet
+
+The data API serves only about the 10,000 most recent trades of a market. Those cover
+the fight itself; for the busiest markets, early pre-fight trading is missing.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from dataclasses import asdict
+from datetime import UTC, datetime
+from decimal import ROUND_FLOOR, Decimal
+from pathlib import Path
+from typing import Any
+
+import polars as pl
+
+from fightprob.markets.polymarket import PolymarketFight, PolymarketPublic
+from fightprob.markets.units import COUNT_SCALE, PRICE_SCALE
+
+Json = dict[str, Any]
+
+TRADE_SCHEMA: dict[str, pl.DataType | type[pl.DataType]] = {
+    "slug": pl.String,
+    "ts": pl.Datetime("us", "UTC"),  # Polymarket reports whole seconds
+    "outcome_index": pl.Int8,  # 0 is the market's first listed fighter
+    "taker_bought": pl.Boolean,  # False when the taker sold that outcome
+    "price_e4": pl.Int32,
+    "size_e2": pl.Int64,
+}
+
+
+def trades_frame(slug: str, raw: Iterable[Json]) -> pl.DataFrame:
+    rows = [
+        {
+            "slug": slug,
+            "ts": datetime.fromtimestamp(int(t["timestamp"]), UTC),
+            "outcome_index": int(t["outcomeIndex"]),
+            "taker_bought": t["side"] == "BUY",
+            "price_e4": round(float(t["price"]) * PRICE_SCALE),
+            "size_e2": int(
+                (Decimal(str(t["size"])) * COUNT_SCALE).to_integral_value(rounding=ROUND_FLOOR)
+            ),
+        }
+        for t in raw
+    ]
+    return pl.DataFrame(rows, schema=TRADE_SCHEMA).sort("ts")
+
+
+def fights_frame(fights: Iterable[PolymarketFight]) -> pl.DataFrame:
+    rows = [{k: v for k, v in asdict(fight).items() if k != "rules"} for fight in fights]
+    return pl.DataFrame(rows, infer_schema_length=None).sort("event_date", "slug")
+
+
+def backfill(
+    client: PolymarketPublic,
+    out_dir: Path,
+    *,
+    limit: int | None = None,
+    refresh: bool = False,
+    log: Callable[[str], None] = print,
+) -> tuple[int, int]:
+    """Save every closed fight's trades. Returns (fights written, trades written)."""
+    fights = sorted(client.fights(closed=True), key=lambda f: f.event_date, reverse=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    fights_frame(fights).write_parquet(out_dir / "fights.parquet")
+    written = trades = 0
+    for fight in fights[:limit]:
+        path = out_dir / "trades" / f"{fight.slug}.parquet"
+        if path.exists() and not refresh:
+            continue
+        frame = trades_frame(fight.slug, client.trades(fight.condition_id))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".parquet.tmp")
+        frame.write_parquet(tmp)
+        tmp.replace(path)
+        written += 1
+        trades += frame.height
+        log(f"{fight.slug}: {frame.height} trades")
+    return written, trades
+
+
+def load_trades(out_dir: Path) -> pl.DataFrame:
+    return pl.read_parquet(out_dir / "trades" / "*.parquet")

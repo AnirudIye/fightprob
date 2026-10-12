@@ -4,6 +4,7 @@ from typing import Any
 import polars as pl
 import pytest
 
+from fightprob.eval.market import timed_checkpoints
 from fightprob.markets.inplay import kalshi_prints, polymarket_prints, price_from_prints
 from fightprob.markets.polymarket_tape import TRADE_SCHEMA as POLYMARKET_SCHEMA
 from fightprob.markets.tape import TRADE_SCHEMA as KALSHI_SCHEMA
@@ -79,3 +80,36 @@ def test_both_venues_are_priced_the_same_way_and_report_the_age_of_the_price() -
     assert second["price_age_s"] == pytest.approx(40.0)
     stale = price_from_prints(polymarket, at_bell, max_staleness=timedelta(seconds=30))
     assert stale["p_market"][0] is None and stale["price_age_s"][0] is None
+
+
+def _scored() -> pl.DataFrame:
+    return pl.DataFrame(
+        [
+            {"fight_id": "f1", "after_round": 1, "a_won": True, "p_stack": 0.7},
+            {"fight_id": "f2", "after_round": 1, "a_won": False, "p_stack": 0.4},
+            {"fight_id": "f3", "after_round": 1, "a_won": True, "p_stack": 0.5},
+        ],
+        schema_overrides={"after_round": pl.Int32},
+    )
+
+
+def _round_times(lengths: dict[str, float]) -> pl.DataFrame:
+    rows: list[Json] = [
+        {"fight_id": fight, "round": 1, "start_ts": BELL - timedelta(seconds=length),
+         "end_ts": BELL}
+        for fight, length in lengths.items()
+    ]  # fmt: skip
+    rows.append(
+        {"fight_id": "f1", "round": 2, "start_ts": BELL + timedelta(seconds=50), "end_ts": None}
+    )
+    return pl.DataFrame(
+        rows, schema={"fight_id": pl.String, "round": pl.Int32, "start_ts": TS, "end_ts": TS}
+    )
+
+
+def test_checkpoints_with_an_impossible_round_length_can_be_dropped() -> None:
+    times = _round_times({"f1": 301, "f2": 120, "f3": 900})
+    assert timed_checkpoints(_scored(), times).height == 3
+    kept = timed_checkpoints(_scored(), times, plausible_rounds=True)
+    assert kept["fight_id"].to_list() == ["f1"]
+    assert kept["next_start_ts"][0] == BELL + timedelta(seconds=50)

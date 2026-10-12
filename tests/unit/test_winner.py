@@ -4,10 +4,18 @@ from typing import Any
 import numpy as np
 import polars as pl
 import pytest
-from synthetic import make_league
+from synthetic import make_league, mirror_league
 
+from fightprob.eval.metrics import accuracy, log_loss
 from fightprob.models.antisym import AntisymmetricBinary, AntisymmetricThreeWay
 from fightprob.models.round_score import RoundScorer, judge_rows, round_pairs
+from fightprob.models.state import checkpoint_states, future_rounds, state_features
+from fightprob.models.winner import (
+    BASE_COLUMNS,
+    fit_models,
+    predict,
+    round_probabilities,
+)
 
 FAST: dict[str, Any] = {"max_iter": 40}
 FIGHTS, ROUNDS, JUDGE_ROUNDS = make_league()
@@ -60,3 +68,41 @@ def test_round_scorer_learns_who_won_the_round() -> None:
     picks = scorer.predict(test) > 0.5
     assert (picks == test["for_a"].to_numpy()).mean() > 0.75
     assert 0.0 <= scorer.shared <= 1.0
+
+
+def test_states_only_use_completed_rounds() -> None:
+    scorer = RoundScorer(AntisymmetricBinary(**FAST)).fit(
+        judge_rows(JUDGE_ROUNDS, round_pairs(ROUNDS), FIGHTS)
+    )
+    probabilities = round_probabilities(scorer, FIGHTS, ROUNDS)
+    states = checkpoint_states(FIGHTS, ROUNDS, probabilities)
+    # Rewriting every later round must leave each checkpoint untouched.
+    changed = ROUNDS.with_columns(
+        sig_landed=pl.when(pl.col("round") >= 2).then(99).otherwise(pl.col("sig_landed"))
+    )
+    after_one = states.filter(pl.col("after_round") == 1)
+    again = checkpoint_states(FIGHTS, changed, probabilities).filter(pl.col("after_round") == 1)
+    assert state_features(after_one)[0] == pytest.approx(state_features(again)[0])
+    targets = future_rounds(states)
+    assert (targets["target_round"] > targets["after_round"]).all()
+    assert (targets["target_round"] <= targets["scheduled_rounds"]).all()
+
+
+def test_pipeline_beats_the_prior_and_is_mirror_symmetric() -> None:
+    models = fit_models(FIGHTS, ROUNDS, JUDGE_ROUNDS, CUT, None, **FAST)
+    later = FIGHTS.filter(pl.col("event_date") >= CUT)
+    scored = predict(models, later, ROUNDS).with_columns(p_prior=pl.col("prior"))
+    for name in (*BASE_COLUMNS, "p_decision", "p_distance"):
+        assert scored[name].is_between(0, 1).all(), name
+    metrics = scored.select(
+        sim=accuracy("p_sim"), direct=accuracy("p_direct"), prior=accuracy("p_prior"),
+        sim_loss=log_loss("p_sim"), prior_loss=log_loss("p_prior"),
+    ).row(0, named=True)  # fmt: skip
+    assert metrics["sim"] > metrics["prior"]
+    assert metrics["direct"] > metrics["prior"]
+    assert metrics["sim_loss"] < metrics["prior_loss"]
+
+    mirrored = predict(models, *mirror_league(later, ROUNDS, JUDGE_ROUNDS)[:2])
+    joined = scored.join(mirrored, on=["fight_id", "after_round"], suffix="_m")
+    for name in BASE_COLUMNS:
+        assert (joined[name] + joined[f"{name}_m"]).to_numpy() == pytest.approx(1.0), name

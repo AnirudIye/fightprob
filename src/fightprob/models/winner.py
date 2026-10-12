@@ -1,0 +1,158 @@
+"""The stats-only in-fight winner model: three base models and a stack over them.
+
+Base models, each giving P(fighter A wins) at a round break:
+
+- simulator: finish risk for each remaining round, plus the decision probability from
+  the estimated scorecards so far and predicted scoring of the rounds to come;
+- direct: a boosted classifier on the state of the fight;
+- logistic: a linear model on the prior and stat differentials.
+
+Every model is fitted only on fights before a cut-off date.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
+
+import numpy as np
+import polars as pl
+from numpy.typing import NDArray
+
+from fightprob.models.antisym import AntisymmetricBinary, AntisymmetricThreeWay
+from fightprob.models.logistic import RoundModel
+from fightprob.models.round_score import RoundScorer, judge_rows, round_pairs
+from fightprob.models.simulator import decision_probability, win_probability
+from fightprob.models.state import checkpoint_states, future_features, future_rounds, state_features
+
+Array = NDArray[np.float64]
+
+MAX_ROUNDS = 5
+BASE_COLUMNS = ("p_sim", "p_direct", "p_logistic")
+
+
+@dataclass
+class WinnerModels:
+    scorer: RoundScorer
+    future_scorer: AntisymmetricBinary
+    hazard: AntisymmetricThreeWay
+    direct: AntisymmetricBinary
+    logistic: RoundModel
+
+
+def round_probabilities(
+    scorer: RoundScorer, fights: pl.DataFrame, rounds: pl.DataFrame
+) -> pl.DataFrame:
+    """The scorecard model's P(round goes to A) for every round of every fight."""
+    pairs = round_pairs(rounds).join(fights.select("fight_id", "prior"), on="fight_id")
+    return pairs.select("fight_id", "round", p_round=pl.Series(scorer.predict(pairs)))
+
+
+def _hazard_labels(rows: pl.DataFrame) -> NDArray[np.int_]:
+    """0 if the target round ends without a finish, 1 if A finishes in it, 2 if B does."""
+    finished_here = (pl.col("target_round") == pl.col("end_round")) & (
+        pl.col("method_class") != "decision"
+    )
+    label = pl.when(~finished_here).then(0).when(pl.col("outcome") == "a").then(1).otherwise(2)
+    return rows.select(label.alias("label"))["label"].to_numpy().astype(int)
+
+
+def fit_models(
+    fights: pl.DataFrame,
+    rounds: pl.DataFrame,
+    judge_rounds: pl.DataFrame,
+    before: date,
+    position_rounds: pl.DataFrame | None = None,
+    **boosting: Any,
+) -> WinnerModels:
+    """Fit every base model on fights strictly before `before`.
+
+    Extra keyword arguments override the boosted models' default settings.
+    """
+    past = fights.filter(pl.col("event_date") < before)
+    scored = judge_rows(judge_rounds, round_pairs(rounds), past)
+    scorer = RoundScorer(AntisymmetricBinary(**boosting)).fit(scored)
+
+    states = checkpoint_states(
+        past, rounds, round_probabilities(scorer, past, rounds), position_rounds
+    ).filter(pl.col("prior").is_not_null())
+    # Finish risk: only rounds the fight actually reached.
+    reached = future_rounds(states, MAX_ROUNDS).filter(
+        pl.col("target_round") <= pl.col("end_round")
+    )
+    hazard = AntisymmetricThreeWay(**boosting).fit(
+        *future_features(reached), _hazard_labels(reached)
+    )
+
+    # Scoring of rounds still to come, learned from how judges scored them.
+    judged = reached.join(
+        scored.select("fight_id", "judge_id", "for_a", target_round="round"),
+        on=["fight_id", "target_round"],
+    ).sort("event_date", "fight_id", "after_round", "target_round", "judge_id")
+    future_scorer = AntisymmetricBinary(**boosting).fit(
+        *future_features(judged), judged["for_a"].cast(pl.Float64).to_numpy()
+    )
+
+    direct = AntisymmetricBinary(**boosting).fit(
+        *state_features(states), states["a_won"].cast(pl.Float64).to_numpy()
+    )
+    return WinnerModels(scorer, future_scorer, hazard, direct, RoundModel.fit(states))
+
+
+def predict(
+    models: WinnerModels,
+    fights: pl.DataFrame,
+    rounds: pl.DataFrame,
+    position_rounds: pl.DataFrame | None = None,
+) -> pl.DataFrame:
+    """Base-model probabilities for every round-break checkpoint of the given fights."""
+    probabilities = round_probabilities(models.scorer, fights, rounds)
+    states = (
+        checkpoint_states(fights, rounds, probabilities, position_rounds)
+        .filter(pl.col("prior").is_not_null())
+        .with_row_index("row")
+    )
+    count = states.height
+    after = states["after_round"].to_numpy()
+    scheduled = states["scheduled_rounds"].to_numpy()
+
+    # Rounds already fought: the scorecard model's reading of each one.
+    observed = (
+        probabilities.pivot(on="round", index="fight_id", values="p_round")
+        .select("fight_id", *[pl.col(str(r)).alias(f"p{r}") for r in range(1, MAX_ROUNDS + 1)
+                              if str(r) in probabilities["round"].cast(pl.String).unique()])
+    )  # fmt: skip
+    joined = states.select("row", "fight_id").join(observed, on="fight_id", how="left").sort("row")
+    p_rounds = np.full((count, MAX_ROUNDS), np.nan)
+    for number in range(1, MAX_ROUNDS + 1):
+        if f"p{number}" in joined.columns:
+            p_rounds[:, number - 1] = joined[f"p{number}"].to_numpy()
+    round_numbers = np.arange(1, MAX_ROUNDS + 1)
+    active = round_numbers[None, :] <= scheduled[:, None]
+    is_future = (round_numbers[None, :] > after[:, None]) & active
+    p_rounds[~(round_numbers[None, :] <= after[:, None])] = np.nan
+
+    # Rounds still to come: predicted scoring and finish risk.
+    hazards = np.tile(np.array([1.0, 0.0, 0.0]), (count, MAX_ROUNDS, 1))
+    for number in range(2, MAX_ROUNDS + 1):
+        rows = np.flatnonzero(is_future[:, number - 1])
+        if len(rows) == 0:
+            continue
+        subset = states[rows].with_columns(target_round=pl.lit(number, dtype=pl.Int32))
+        anti, sym = future_features(subset)
+        p_rounds[rows, number - 1] = models.future_scorer.predict(anti, sym)
+        hazards[rows, number - 1] = models.hazard.predict(anti, sym)
+
+    decision = decision_probability(p_rounds, active, models.scorer.shared)
+    p_sim, distance = win_probability(hazards, decision)
+    return (
+        models.logistic.predict(states.drop("row"))
+        .rename({"p_model": "p_logistic"})
+        .with_columns(
+            p_sim=pl.Series(p_sim),
+            p_direct=pl.Series(models.direct.predict(*state_features(states))),
+            p_decision=pl.Series(decision),
+            p_distance=pl.Series(distance),
+        )
+    )

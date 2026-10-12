@@ -61,7 +61,11 @@ def round_features(pairs: pl.DataFrame) -> tuple[Array, Array]:
         (pl.col("kd_a") + pl.col("kd_b")).alias("kd_both"),
         pl.col("round").alias("round"),
     )
-    return anti.to_numpy().astype(np.float64), sym.to_numpy().astype(np.float64)
+    # Rounded to remove last-bit noise; see `fightprob.models.state.as_features`.
+    return (
+        np.round(anti.to_numpy().astype(np.float64), 9),
+        np.round(sym.to_numpy().astype(np.float64), 9),
+    )
 
 
 def judge_rows(

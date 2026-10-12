@@ -21,12 +21,15 @@ from fightprob.eval.baselines import score, strike_leader
 from fightprob.eval.checkpoints import build_checkpoints
 from fightprob.eval.market import attach_market_prices, blend, market_column
 from fightprob.eval.metrics import accuracy, bootstrap_gap, correct, log_loss, summarise, surprise
+from fightprob.markets import polymarket_tape
 from fightprob.markets.kalshi import KalshiPublic
+from fightprob.markets.polymarket import PolymarketPublic
 from fightprob.markets.tape import backfill_series, load_markets, load_trades, reconcile_volume
 from fightprob.markets.units import COUNT_SCALE
 from fightprob.models.winner import BASE_COLUMNS, walk_forward
 
 DEFAULT_KALSHI_DIR = Path("data/kalshi")
+DEFAULT_POLYMARKET_DIR = Path("data/polymarket")
 DEFAULT_RAW_DIR = Path("data/raw")
 DEFAULT_PROCESSED_DIR = Path("data/processed")
 DEFAULT_LISTINGS = Path("data/corpus/listings.jsonl")
@@ -296,6 +299,18 @@ def _kalshi_backfill(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polymarket_backfill(args: argparse.Namespace) -> int:
+    client = PolymarketPublic()
+    try:
+        written, trades = polymarket_tape.backfill(
+            client, args.out, limit=args.limit, refresh=args.refresh
+        )
+    finally:
+        client.close()
+    print(f"{written} fights written, {trades:,} trades, {client.requests_made} requests")
+    return 0
+
+
 def _kalshi_verify(args: argparse.Namespace) -> int:
     """Check that volume summed from the tape matches the exchange's published volume.
 
@@ -349,6 +364,14 @@ def main(argv: list[str] | None = None) -> int:
     verify.add_argument("--out", type=Path, default=DEFAULT_KALSHI_DIR)
     verify.add_argument("--tolerance", type=float, default=0.005, help="allowed shortfall")
     verify.set_defaults(func=_kalshi_verify)
+
+    poly = groups.add_parser("polymarket", help="Polymarket public market data")
+    poly_commands = poly.add_subparsers(dest="command", required=True)
+    poly_backfill = poly_commands.add_parser("backfill", help="save closed fights' trade prints")
+    poly_backfill.add_argument("--out", type=Path, default=DEFAULT_POLYMARKET_DIR)
+    poly_backfill.add_argument("--limit", type=int, help="only the N most recent fights")
+    poly_backfill.add_argument("--refresh", action="store_true", help="re-download fights on disk")
+    poly_backfill.set_defaults(func=_polymarket_backfill)
 
     data = groups.add_parser("data", help="fight statistics, scorecards and odds")
     data_commands = data.add_subparsers(dest="command", required=True)

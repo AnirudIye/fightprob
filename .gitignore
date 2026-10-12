@@ -1,0 +1,21 @@
+# Local data: market tapes, stats, downloaded video, derived features.
+# Anchored to the repo root so the fightprob.data package is not ignored.
+/data/
+*.mp4
+*.mkv
+*.webm
+
+# Secrets
+.env
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.hypothesis/
+dist/
+
+.DS_Store

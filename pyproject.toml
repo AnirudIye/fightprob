@@ -1,0 +1,45 @@
+[project]
+name = "fightprob"
+version = "0.1.0"
+description = "In-fight winner probability from video and round statistics, evaluated against exchange prices"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "httpx>=0.27",
+    "polars>=1.0",
+]
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.100",
+    "mypy>=1.11",
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+# Supply-chain guards. See tools/audit_env.py and the README's "Dependency safety" section.
+# Only resolve package versions that have been public for a while, so a freshly
+# hijacked release has time to be caught and pulled before it can reach this machine.
+exclude-newer = "2026-09-27T00:00:00Z"
+# Wheels only: installing never runs a third-party setup script.
+no-build = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+strict = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

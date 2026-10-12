@@ -255,6 +255,45 @@ def parse_live(root: Path) -> dict[str, pl.DataFrame]:
     }
 
 
+def parse_round_times(root: Path) -> pl.DataFrame:
+    """Wall-clock start and end of every round, from the event files' tracking log.
+
+    The log is entered at cageside as the fight happens and is only present in the
+    event responses, not the fight ones. A round logged twice (a restart, or an
+    operator correction) keeps its earliest start and its latest end.
+    """
+    rows = []
+    for path in sorted((root / "events").glob("*.json.gz")):
+        for entry in _load(path).get("FightCard") or []:
+            for action in entry.get("FightNightTracking") or []:
+                if action.get("Type") in ("round_start", "round_end") and action.get("RoundNumber"):
+                    rows.append(
+                        {
+                            "live_fight_id": entry["FightId"],
+                            "round": action["RoundNumber"],
+                            "type": action["Type"],
+                            "ts": _ts(action.get("Timestamp")),
+                        }
+                    )
+    log = pl.DataFrame(
+        rows,
+        schema={
+            "live_fight_id": pl.Int64,
+            "round": pl.Int32,
+            "type": pl.String,
+            "ts": pl.Datetime("us", "UTC"),
+        },
+    )
+    return (
+        log.group_by("live_fight_id", "round")
+        .agg(
+            start_ts=pl.col("ts").filter(pl.col("type") == "round_start").min(),
+            end_ts=pl.col("ts").filter(pl.col("type") == "round_end").max(),
+        )
+        .sort("live_fight_id", "round")
+    )
+
+
 def link_to_fights(fights: pl.DataFrame, live_fights: pl.DataFrame) -> pl.DataFrame:
     """Match feed fights to ufcstats fights by fighter pair and date (within two days).
 

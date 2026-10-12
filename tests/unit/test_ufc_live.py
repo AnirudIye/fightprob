@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -6,7 +6,13 @@ import httpx
 import polars as pl
 
 from fightprob.data.names import pair_key
-from fightprob.data.ufc_live import LiveFeed, crawl, link_to_fights, parse_live
+from fightprob.data.ufc_live import (
+    LiveFeed,
+    crawl,
+    link_to_fights,
+    parse_live,
+    parse_round_times,
+)
 
 Json = dict[str, Any]
 
@@ -75,8 +81,25 @@ def _fight(fight_id: int = 11980) -> Json:
     }
 
 
+def _action(kind: str, round_number: int | None, clock: str) -> Json:
+    return {"Type": kind, "RoundNumber": round_number, "Timestamp": f"2025-04-06T02:{clock}Z"}
+
+
+TRACKING = [
+    _action("walkout", None, "00:00"),
+    _action("round_start", 1, "05:00"),
+    _action("round_end", 1, "10:01"),
+    _action("round_end", 1, "10:20"),  # logged twice: the later one stands
+    _action("round_start", 2, "11:12"),
+    _action("takedown", 2, "12:00"),
+]
+
+
 def _event(event_id: int, status: str, fights: list[tuple[int, str]]) -> Json:
-    card = [{"FightId": fight_id, "Status": fight_status} for fight_id, fight_status in fights]
+    card = [
+        {"FightId": fight_id, "Status": fight_status, "FightNightTracking": TRACKING}
+        for fight_id, fight_status in fights
+    ]
     return {"LiveEventDetail": {"EventId": event_id, "Name": f"Event {event_id}",
                                 "Status": status, "FightCard": card}}  # fmt: skip
 
@@ -162,3 +185,14 @@ def test_link_matches_on_fighter_pair_within_two_days(tmp_path: Path) -> None:
     )
     linked = link_to_fights(fights, live_fights)
     assert linked.to_dicts() == [{"fight_id": "same", "live_fight_id": 11980, "a_is_red": False}]
+
+
+def test_round_times_come_from_the_event_tracking_log(tmp_path: Path) -> None:
+    crawl(_feed([]), tmp_path, first_event=1, last_event=1, log=lambda _: None)
+    times = parse_round_times(tmp_path).filter(pl.col("live_fight_id") == 11980)
+    assert times["round"].to_list() == [1, 2]
+    first, second = times.rows(named=True)
+    assert first["start_ts"] == datetime(2025, 4, 6, 2, 5, tzinfo=UTC)
+    assert first["end_ts"] == datetime(2025, 4, 6, 2, 10, 20, tzinfo=UTC)
+    assert second["start_ts"] == datetime(2025, 4, 6, 2, 11, 12, tzinfo=UTC)
+    assert second["end_ts"] is None  # the round was never closed in the log

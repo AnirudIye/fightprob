@@ -7,7 +7,7 @@ from pathlib import Path
 import polars as pl
 
 from fightprob.data.odds import attach_prior, load_odds
-from fightprob.data.ufc_live import link_to_fights, parse_live
+from fightprob.data.ufc_live import link_to_fights, parse_live, parse_round_times
 from fightprob.data.ufc_stats import load_fights, load_rounds
 from fightprob.markets.market_map import fights_frame
 from fightprob.markets.prior import link_kalshi, prefight_prices
@@ -54,9 +54,16 @@ def build_live_tables(live_dir: Path, fights: pl.DataFrame, out_dir: Path) -> di
         .sort("fight_id", "round", "side")
     )
     live_fights = tables["live_fights"].join(links, on="live_fight_id")
+    round_times = (
+        parse_round_times(live_dir)
+        .join(links, on="live_fight_id")
+        .select("fight_id", "round", "start_ts", "end_ts")
+        .sort("fight_id", "round")
+    )
     judge_rounds.write_parquet(out_dir / "judge_rounds.parquet")
     position_rounds.write_parquet(out_dir / "position_rounds.parquet")
     live_fights.write_parquet(out_dir / "live_fights.parquet")
+    round_times.write_parquet(out_dir / "round_times.parquet")
 
     decisions = fights.filter(
         (pl.col("method_class") == "decision") & pl.col("modern_format")
@@ -70,6 +77,7 @@ def build_live_tables(live_dir: Path, fights: pl.DataFrame, out_dir: Path) -> di
         "decisions_with_round_scores": decisions.join(scored, on="fight_id", how="semi").height,
         "decisions_total": decisions.height,
         "fights_with_position_stats": position_rounds["fight_id"].n_unique(),
+        "fights_with_round_times": round_times["fight_id"].n_unique(),
     }
 
 

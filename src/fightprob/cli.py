@@ -12,6 +12,8 @@ from fightprob.corpus.manifest import match_listings, read_listings, select_corp
 from fightprob.data.build import build_tables
 from fightprob.data.sources import fetch_raw
 from fightprob.data.ufc_live import DEFAULT_LAST_EVENT, LiveFeed, crawl
+from fightprob.eval.baselines import score
+from fightprob.eval.checkpoints import build_checkpoints
 from fightprob.markets.kalshi import KalshiPublic
 from fightprob.markets.tape import backfill_series, load_markets, load_trades, reconcile_volume
 from fightprob.markets.units import COUNT_SCALE
@@ -56,6 +58,28 @@ def _video_benchmark(args: argparse.Namespace) -> int:
             f"every {'frame' if stride == 1 else 'second frame'}: about {minutes:.1f} minutes "
             f"for the whole video ({verdict} the {SPEED_GATE_MINUTES:.0f}-minute gate)"
         )
+    return 0
+
+
+def _eval_baselines(args: argparse.Namespace) -> int:
+    """Score the baselines at each round break, overall and on the most recent fights."""
+    fights = pl.read_parquet(args.processed / "fights.parquet")
+    rounds = pl.read_parquet(args.processed / "rounds.parquet")
+    checkpoints = build_checkpoints(fights, rounds)
+    checkpoints.write_parquet(args.processed / "checkpoints.parquet")
+    # Compare like with like: only fights that have a pre-fight market probability.
+    priced = checkpoints.filter(pl.col("prior").is_not_null())
+    recent_ids = (
+        priced.select("fight_id", "event_date").unique().sort("event_date").tail(args.holdout)
+    )
+    holdout = priced.join(recent_ids.select("fight_id"), on="fight_id", how="semi")
+    print(f"{checkpoints.height} checkpoints from {checkpoints['fight_id'].n_unique()} fights")
+    with pl.Config(tbl_rows=10, float_precision=3):
+        print(f"\nAll fights with a pre-fight price ({priced['fight_id'].n_unique()} fights):")
+        print(score(priced))
+        first = str(recent_ids["event_date"].min())
+        print(f"\nMost recent {recent_ids.height} of them (from {first}):")
+        print(score(holdout))
     return 0
 
 
@@ -203,6 +227,13 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("--out", type=Path, default=DEFAULT_PROCESSED_DIR)
     build.add_argument("--kalshi", type=Path, default=DEFAULT_KALSHI_DIR)
     build.set_defaults(func=_data_build)
+
+    evaluation = groups.add_parser("eval", help="accuracy at fixed checkpoints")
+    eval_commands = evaluation.add_subparsers(dest="command", required=True)
+    baselines = eval_commands.add_parser("baselines", help="score the baselines to beat")
+    baselines.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED_DIR)
+    baselines.add_argument("--holdout", type=int, default=1000, help="most recent N fights")
+    baselines.set_defaults(func=_eval_baselines)
 
     corpus = groups.add_parser("corpus", help="video manifest (ids only, no footage)")
     corpus_commands = corpus.add_subparsers(dest="command", required=True)

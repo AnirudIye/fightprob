@@ -76,3 +76,8 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tools"]
+filterwarnings = [
+    # Starlette's test client now prefers a different HTTP library; httpx still works
+    # and is already a dependency, so a second client is not installed just for tests.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]

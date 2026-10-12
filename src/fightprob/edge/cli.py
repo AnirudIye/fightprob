@@ -179,6 +179,20 @@ def _snapshot(args: argparse.Namespace) -> int:
     return 0
 
 
+def _serve(args: argparse.Namespace) -> int:
+    """Run the local API and dashboard. Bound to this machine unless told otherwise."""
+    import logging
+
+    import uvicorn
+
+    from fightprob.edge.api import create_app
+
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    print(f"{SIMULATION_LABEL}\ndashboard: http://{args.host}:{args.port}/  API docs: /docs")
+    uvicorn.run(create_app(args.root), host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
 def _benchmark(args: argparse.Namespace) -> int:
     """Time generation, ingestion and replay at each size and write a short report."""
     rows = []
@@ -252,6 +266,12 @@ def add_commands(groups: Any) -> None:
     )
     snapshot.add_argument("--root", type=Path, default=DEFAULT_ROOT)
     snapshot.set_defaults(func=_snapshot)
+
+    serve = commands.add_parser("serve", help="run the local API and dashboard")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--root", type=Path, default=DEFAULT_ROOT)
+    serve.set_defaults(func=_serve)
 
     bench = commands.add_parser("benchmark", help="time the engine on large synthetic data")
     bench.add_argument("--sizes", type=int, nargs="+", default=[10_000, 100_000])

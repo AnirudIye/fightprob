@@ -1,4 +1,9 @@
-"""The Kalshi price of a fight at a given moment, read from the trade tape."""
+"""The market price of a fight at a given moment, read from a venue's trade tape.
+
+Each venue's trades are first turned into prints on one instrument, "fighter A wins":
+a row per trade with the price of fighter A it implies and its size. The price at a
+moment is then read the same way for every venue.
+"""
 
 from __future__ import annotations
 
@@ -14,20 +19,11 @@ WINDOW = timedelta(seconds=15)
 MAX_STALENESS = timedelta(minutes=5)
 
 
-def price_at(
-    links: pl.DataFrame,
-    trades: pl.DataFrame,
-    moments: pl.DataFrame,
-    *,
-    window: timedelta = WINDOW,
-    max_staleness: timedelta = MAX_STALENESS,
-) -> pl.DataFrame:
-    """Market probability that fighter A wins at each row of `moments` (`fight_id`, `ts`).
+def kalshi_prints(links: pl.DataFrame, trades: pl.DataFrame) -> pl.DataFrame:
+    """Kalshi trades as prints on fighter A: `fight_id`, `ts`, `price_a_e4`, `size_e2`.
 
-    `p_market` is the volume-weighted average, over both of the fight's markets, of the
-    trades in the `window` ending at `ts`; `market_trades` counts them. A quiet market
-    falls back to its last trade, unless that is older than `max_staleness`, in which
-    case there is no price. No trade after `ts` is ever read.
+    `links` has `fight_id`, `ticker_a` and `ticker_b`. A trade in fighter B's market at
+    price p is a trade on fighter A at 1 - p.
     """
     sides = pl.concat(
         [
@@ -35,20 +31,37 @@ def price_at(
             links.select("fight_id", ticker="ticker_b", flip=pl.lit(True)),
         ]
     )
-    # A trade in fighter B's market at price p is a trade on fighter A at 1 - p.
     price_a = (
         pl.when(pl.col("flip"))
         .then(PRICE_SCALE - pl.col("yes_price_e4"))
         .otherwise(pl.col("yes_price_e4"))
         .cast(pl.Int64)
     )
+    return trades.join(sides, on="ticker").select(
+        "fight_id", ts="created_ts", price_a_e4=price_a, size_e2="count_e2"
+    )
+
+
+def price_from_prints(
+    prints: pl.DataFrame,
+    moments: pl.DataFrame,
+    *,
+    window: timedelta = WINDOW,
+    max_staleness: timedelta = MAX_STALENESS,
+) -> pl.DataFrame:
+    """Market probability that fighter A wins at each row of `moments` (`fight_id`, `ts`).
+
+    `p_market` is the volume-weighted average of the prints in the `window` ending at
+    `ts`; `market_trades` counts them. A quiet market falls back to its last print,
+    unless that is older than `max_staleness`, in which case there is no price.
+    `price_age_s` is how old the newest print used is. No print after `ts` is ever read.
+    """
     # One row per instant, so that trades sharing a timestamp are taken together.
     tape = (
-        trades.join(sides, on="ticker")
-        .group_by("fight_id", "created_ts")
+        prints.group_by("fight_id", created_ts="ts")
         .agg(
-            last_count=pl.col("count_e2").sum(),
-            last_value=(price_a * pl.col("count_e2")).sum(),
+            last_count=pl.col("size_e2").sum(),
+            last_value=(pl.col("price_a_e4") * pl.col("size_e2")).sum(),
             trades=pl.len().cast(pl.Int64),
         )
         .sort("created_ts")
@@ -80,7 +93,8 @@ def price_at(
     )
     count = pl.col("cum_count") - pl.col("from_count").fill_null(0)
     value = pl.col("cum_value") - pl.col("from_value").fill_null(0)
-    fresh = (pl.col("ts") - pl.col("created_ts")) <= max_staleness
+    age = pl.col("ts") - pl.col("created_ts")
+    fresh = age <= max_staleness
     return (
         at_moment.join(before_window, on="_row")
         .with_columns(
@@ -89,7 +103,23 @@ def price_at(
             .when(fresh)
             .then(pl.col("last_value") / pl.col("last_count") / PRICE_SCALE),
             market_trades=(pl.col("cum_trades") - pl.col("from_trades").fill_null(0)).fill_null(0),
+            price_age_s=pl.when(fresh).then(age.dt.total_microseconds() / 1e6),
         )
         .sort("_row")
-        .select(*moments.columns, "p_market", "market_trades")
+        .select(*moments.columns, "p_market", "market_trades", "price_age_s")
     )
+
+
+def price_at(
+    links: pl.DataFrame,
+    trades: pl.DataFrame,
+    moments: pl.DataFrame,
+    *,
+    window: timedelta = WINDOW,
+    max_staleness: timedelta = MAX_STALENESS,
+) -> pl.DataFrame:
+    """The Kalshi price of fighter A at each moment, over both of the fight's markets."""
+    priced = price_from_prints(
+        kalshi_prints(links, trades), moments, window=window, max_staleness=max_staleness
+    )
+    return priced.drop("price_age_s")

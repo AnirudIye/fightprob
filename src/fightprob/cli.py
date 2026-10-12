@@ -21,7 +21,7 @@ from fightprob.data.profiles import attach_profiles
 from fightprob.data.sources import fetch_raw
 from fightprob.data.ufc_live import DEFAULT_LAST_EVENT, LiveFeed, crawl
 from fightprob.edge.cli import add_commands as add_edge_commands
-from fightprob.eval import outlier
+from fightprob.eval import outlier, patterns
 from fightprob.eval.baselines import score, strike_leader
 from fightprob.eval.checkpoints import build_checkpoints
 from fightprob.eval.market import (
@@ -590,6 +590,87 @@ def _eval_outlier(args: argparse.Namespace) -> int:
     return 0
 
 
+def _pattern_line(label: str, summary: dict[str, object]) -> str:
+    if not summary["bets"]:
+        return f"  {label:44} no bets"
+    interval = (
+        f" ({summary['low']:+.1%} to {summary['high']:+.1%})"
+        if summary["low"] is not None
+        else " (too few fights for an interval)"
+    )
+    return (
+        f"  {label:44} {summary['bets']:4} bets in {summary['fights']:3} fights, paid "
+        f"${summary['cost']:8,.0f}, profit ${summary['pnl']:+8,.0f}, "
+        f"{summary['return']:+.1%}{interval}"
+    )
+
+
+def _eval_patterns(args: argparse.Namespace) -> int:
+    """Where betting the model against a venue paid, and whether it held on later fights."""
+    _, holdout, _, _, _ = _score_holdout(
+        args.processed, args.holdout, args.stack_start, refit_months=args.refit_months
+    )
+    prints, asks, _, _ = _venue_tapes(args)
+    timed = attach_venue_prices(
+        holdout, pl.read_parquet(args.processed / "round_times.parquet"), prints, []
+    )
+    settings = outlier.Settings(
+        rule=outlier.MODEL, against=args.venue, close=0.0, far=args.min_gap, stake=args.stake
+    )
+    placed = patterns.bets(
+        timed, {args.venue: prints[args.venue]}, {args.venue: asks[args.venue]}, settings
+    )
+    earlier, later = patterns.split(placed, args.split)
+    print(
+        f"one paper bet of ${args.stake:,.0f} on the model's side at {args.venue} at every "
+        f"round break where they differ by {args.min_gap:.2f} or more; taker fees, held to "
+        "settlement. Returns are profit over money paid, 95% intervals from resampling fights."
+    )
+    print(_pattern_line("every bet", patterns.result(placed)))
+    print(_pattern_line(f"  on fights before {args.split!s}", patterns.result(earlier)))
+    print(_pattern_line(f"  on fights from {args.split!s}", patterns.result(later)))
+    spread = patterns.concentration(placed)
+    print(
+        f"  {spread['share_won']:.0%} of bets won. The {spread['top']} best bets made "
+        f"${spread['top_pnl']:,.0f} against ${spread['total_pnl']:+,.0f} in all, each bought "
+        f"at {spread['cheapest_top_price']:.2f} or less."
+    )
+
+    table = patterns.by_trait(earlier)
+    print(f"\nearlier fights (before {args.split!s}), by what was known when the bet was placed:")
+    for row in table.iter_rows(named=True):
+        print(_pattern_line(f"{row['trait']}: {row['group']}", row))
+    loose = patterns.winners(table, min_bets=args.min_bets, clear=False)
+    chosen = patterns.winners(table, min_bets=args.min_bets)
+    print(
+        f"\n{len(loose)} of {table.height} groups made money on the earlier fights; "
+        f"{len(chosen)} did so with an interval above zero. Those, on the later fights:"
+    )
+    for trait, group in chosen:
+        print(
+            _pattern_line(
+                f"{trait}: {group}", patterns.result(later.filter(pl.col(trait) == group))
+            )
+        )
+    if len(chosen) > 1:
+        together = patterns.matching(later, chosen, every=True)
+        print(_pattern_line("all of them at once", patterns.result(together)))
+
+    print("\nthe model's own scorecard leader against the fighter it has behind:")
+    for label, part in (("earlier", earlier), ("later", later), ("all", placed)):
+        for group in ("backs its leader", "backs the one behind"):
+            chunk = part.filter(pl.col("scorecard") == group)
+            print(_pattern_line(f"{label}: {group}", patterns.result(chunk)))
+    print("\nstated beforehand: a round to go, the model's scorecard leader is not the favourite:")
+    for label, part in (("earlier", earlier), ("later", later)):
+        print(_pattern_line(label, patterns.result(part.filter(pl.col("banked_rounds")))))
+    if placed.height:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        placed.write_csv(args.out)
+        print(f"\nevery bet is saved to {args.out}")
+    return 0
+
+
 def _corpus_urls(args: argparse.Namespace) -> int:
     """Print one watch URL per manifest row, for the user's own download step."""
     manifest = pl.read_csv(args.manifest)
@@ -850,6 +931,23 @@ def main(argv: list[str] | None = None) -> int:
     outlier_eval.add_argument("--grid-far", type=float, nargs="+", default=[0.06, 0.10, 0.15])
     outlier_eval.add_argument("--out", type=Path, default=Path("data/outlier/trades.csv"))
     outlier_eval.set_defaults(func=_eval_outlier)
+
+    patterns_eval = eval_commands.add_parser(
+        "patterns", help="where betting the model against a venue paid, and whether it held"
+    )
+    venue_arguments(patterns_eval)
+    patterns_eval.add_argument("--venue", choices=VENUES, default="kalshi")
+    patterns_eval.add_argument("--min-gap", type=float, default=0.05, help="model to price")
+    patterns_eval.add_argument("--stake", type=float, default=100.0, help="dollars per bet")
+    patterns_eval.add_argument(
+        "--split",
+        type=date.fromisoformat,
+        default=date(2026, 4, 1),
+        help="fights before this date find the patterns; fights from it test them",
+    )
+    patterns_eval.add_argument("--min-bets", type=int, default=25, help="per group")
+    patterns_eval.add_argument("--out", type=Path, default=Path("data/outlier/bets.csv"))
+    patterns_eval.set_defaults(func=_eval_patterns)
 
     corpus = groups.add_parser("corpus", help="video manifest (ids only, no footage)")
     corpus_commands = corpus.add_subparsers(dest="command", required=True)

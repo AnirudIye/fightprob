@@ -7,7 +7,48 @@ from pathlib import Path
 import polars as pl
 
 from fightprob.data.odds import attach_prior, load_odds
+from fightprob.data.ufc_live import link_to_fights, parse_live
 from fightprob.data.ufc_stats import load_fights, load_rounds
+
+
+def build_live_tables(live_dir: Path, fights: pl.DataFrame, out_dir: Path) -> dict[str, object]:
+    """Write judges' round scores and position-time statistics, oriented to fighter A/B."""
+    tables = parse_live(live_dir)
+    links = link_to_fights(fights, tables["live_fights"])
+    a_score = pl.when(pl.col("a_is_red")).then(pl.col("red_score")).otherwise(pl.col("blue_score"))
+    b_score = pl.when(pl.col("a_is_red")).then(pl.col("blue_score")).otherwise(pl.col("red_score"))
+    judge_rounds = (
+        tables["judge_rounds"]
+        .join(links, on="live_fight_id")
+        .select("fight_id", "judge_id", "judge_name", "round", score_a=a_score, score_b=b_score)
+        .sort("fight_id", "round", "judge_id")
+    )
+    side = pl.when(pl.col("a_is_red") == (pl.col("corner") == "red")).then(pl.lit("a"))
+    position_rounds = (
+        tables["live_rounds"]
+        .join(links, on="live_fight_id")
+        .with_columns(side=side.otherwise(pl.lit("b")), round=pl.col("round_number"))
+        .drop("live_fight_id", "a_is_red", "corner", "round_number")
+        .sort("fight_id", "round", "side")
+    )
+    live_fights = tables["live_fights"].join(links, on="live_fight_id")
+    judge_rounds.write_parquet(out_dir / "judge_rounds.parquet")
+    position_rounds.write_parquet(out_dir / "position_rounds.parquet")
+    live_fights.write_parquet(out_dir / "live_fights.parquet")
+
+    decisions = fights.filter(
+        (pl.col("method_class") == "decision") & pl.col("modern_format")
+    ).select("fight_id")
+    scored = judge_rounds.select("fight_id").unique()
+    return {
+        "live_fights_crawled": tables["live_fights"].height,
+        "live_fights_linked": links.height,
+        "fights_with_judge_round_scores": scored.height,
+        "judge_round_scores": judge_rounds.height,
+        "decisions_with_round_scores": decisions.join(scored, on="fight_id", how="semi").height,
+        "decisions_total": decisions.height,
+        "fights_with_position_stats": position_rounds["fight_id"].n_unique(),
+    }
 
 
 def build_tables(raw_dir: Path, out_dir: Path) -> dict[str, object]:
@@ -20,6 +61,11 @@ def build_tables(raw_dir: Path, out_dir: Path) -> dict[str, object]:
     fights.write_parquet(out_dir / "fights.parquet")
     rounds.write_parquet(out_dir / "rounds.parquet")
     odds.write_parquet(out_dir / "odds.parquet")
+
+    live_dir = raw_dir / "ufc_live"
+    live_summary = (
+        build_live_tables(live_dir, fights, out_dir) if (live_dir / "fights").is_dir() else {}
+    )
 
     decided = fights.filter(pl.col("outcome").is_in(["a", "b"]))
     usable = decided.filter(pl.col("modern_format"))
@@ -38,4 +84,5 @@ def build_tables(raw_dir: Path, out_dir: Path) -> dict[str, object]:
         "usable_fights_with_odds": usable["prior_a"].is_not_null().sum(),
         "odds_era_usable_fights": odds_era.height,
         "odds_era_with_odds": odds_era["prior_a"].is_not_null().sum(),
+        **live_summary,
     }

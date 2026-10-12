@@ -9,6 +9,7 @@ import polars as pl
 
 from fightprob.data.build import build_tables
 from fightprob.data.sources import fetch_raw
+from fightprob.data.ufc_live import DEFAULT_LAST_EVENT, LiveFeed, crawl
 from fightprob.markets.kalshi import KalshiPublic
 from fightprob.markets.tape import backfill_series, load_markets, load_trades, reconcile_volume
 from fightprob.markets.units import COUNT_SCALE
@@ -20,6 +21,22 @@ DEFAULT_PROCESSED_DIR = Path("data/processed")
 
 def _data_fetch(args: argparse.Namespace) -> int:
     fetch_raw(args.raw)
+    return 0
+
+
+def _data_crawl_live(args: argparse.Namespace) -> int:
+    feed = LiveFeed()
+    try:
+        summary = crawl(
+            feed, args.raw / "ufc_live", first_event=args.first_event, last_event=args.last_event
+        )
+    finally:
+        feed.close()
+    print(
+        f"{summary.events_saved} events saved, {summary.events_cached} already on disk, "
+        f"{summary.events_missing} ids without a finished event, "
+        f"{summary.fights_saved} fights saved, {feed.requests_made} requests"
+    )
     return 0
 
 
@@ -105,6 +122,12 @@ def main(argv: list[str] | None = None) -> int:
     fetch = data_commands.add_parser("fetch", help="download the pinned raw files")
     fetch.add_argument("--raw", type=Path, default=DEFAULT_RAW_DIR)
     fetch.set_defaults(func=_data_fetch)
+
+    live = data_commands.add_parser("crawl-live", help="save UFC's live-stats feed (scorecards)")
+    live.add_argument("--raw", type=Path, default=DEFAULT_RAW_DIR)
+    live.add_argument("--first-event", type=int, default=1)
+    live.add_argument("--last-event", type=int, default=DEFAULT_LAST_EVENT)
+    live.set_defaults(func=_data_crawl_live)
 
     build = data_commands.add_parser("build", help="build the processed tables")
     build.add_argument("--raw", type=Path, default=DEFAULT_RAW_DIR)

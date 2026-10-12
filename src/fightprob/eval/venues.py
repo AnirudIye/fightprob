@@ -8,10 +8,11 @@ from itertools import combinations
 
 import polars as pl
 
-from fightprob.eval.market import attach_prices, timed_checkpoints
-from fightprob.markets.inplay import WINDOW
+from fightprob.eval.market import attach_prices, timed_checkpoints, venue_column
+from fightprob.markets.inplay import WINDOW, price_from_prints
 
 VENUES = ("kalshi", "polymarket")
+PREFIGHT_WINDOW = timedelta(minutes=60)
 
 
 def attach_venue_prices(
@@ -59,3 +60,36 @@ def all_agree(columns: Sequence[str]) -> pl.Expr:
     """True where every named column picks the same fighter."""
     picks = [pl.col(column) > 0.5 for column in columns]
     return pl.all_horizontal(picks) | ~pl.any_horizontal(picks)
+
+
+def prefight_prices(
+    moments: pl.DataFrame, prints: dict[str, pl.DataFrame], *, window: timedelta = PREFIGHT_WINDOW
+) -> pl.DataFrame:
+    """Each venue's volume-weighted price over the hour ending at `ts`, per fight.
+
+    `moments` has `fight_id` and `ts`, a time safely before the first bell.
+    """
+    result = moments
+    for venue, venue_prints in prints.items():
+        priced = price_from_prints(venue_prints, moments, window=window, max_staleness=window)
+        result = result.join(
+            priced.select("fight_id", pl.col("p_market").alias(f"p_{venue}_prefight")),
+            on="fight_id",
+            how="left",
+        )
+    return result
+
+
+def fight_timeline(
+    timed: pl.DataFrame, offset_s: int, model: str = "p_stack"
+) -> list[dict[str, float | int | None]]:
+    """One fight's checkpoints in order: the model and each venue at the given offset."""
+    columns = {venue: venue_column(venue, offset_s) for venue in VENUES}
+    return [
+        {
+            "after_round": row["after_round"],
+            "model": row[model],
+            **{venue: row[column] for venue, column in columns.items()},
+        }
+        for row in timed.sort("after_round").iter_rows(named=True)
+    ]

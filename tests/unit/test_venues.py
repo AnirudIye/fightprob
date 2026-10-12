@@ -9,6 +9,8 @@ from fightprob.eval.venues import (
     agreement,
     all_agree,
     attach_venue_prices,
+    fight_timeline,
+    prefight_prices,
 )
 from fightprob.markets.inplay import kalshi_prints, polymarket_prints, price_from_prints
 from fightprob.markets.polymarket_tape import TRADE_SCHEMA as POLYMARKET_SCHEMA
@@ -169,3 +171,40 @@ def test_agreement_counts_shared_picks_and_gaps() -> None:
     assert table["model / K"]["over_5_points"] == pytest.approx(0.5)
     assert table["K / P"]["over_10_points"] == pytest.approx(0.25)
     assert scored.select(all_agree(["m", "k", "p"]))["m"].to_list() == [True, False, False, True]
+
+
+def test_prefight_price_is_the_average_over_the_hour_before_the_cutoff() -> None:
+    prints = {
+        "kalshi": pl.DataFrame(
+            {
+                "fight_id": ["f1"] * 3,
+                "ts": [BELL - timedelta(minutes=m) for m in (90, 30, 10)],
+                "price_a_e4": [1000, 5000, 6000],
+                "size_e2": [100, 100, 300],
+            },
+            schema_overrides={"ts": TS},
+        ),
+        "polymarket": pl.DataFrame(
+            {"fight_id": ["f1"], "ts": [BELL + timedelta(seconds=1)], "price_a_e4": [9000],
+             "size_e2": [100]},
+            schema_overrides={"ts": TS},
+        ),
+    }  # fmt: skip
+    row = prefight_prices(_moments(("f1", 0)), prints).row(0, named=True)
+    assert row["p_kalshi_prefight"] == pytest.approx((0.5 * 100 + 0.6 * 300) / 400)
+    assert row["p_polymarket_prefight"] is None  # its only trade came after the cutoff
+
+
+def test_fight_timeline_lists_rounds_in_order() -> None:
+    timed = pl.DataFrame(
+        {
+            "after_round": [2, 1],
+            "p_stack": [0.6, 0.5],
+            venue_column("kalshi", 30): [0.7, 0.55],
+            venue_column("polymarket", 30): [None, 0.56],
+        }
+    )
+    assert fight_timeline(timed, 30) == [
+        {"after_round": 1, "model": 0.5, "kalshi": 0.55, "polymarket": 0.56},
+        {"after_round": 2, "model": 0.6, "kalshi": 0.7, "polymarket": None},
+    ]

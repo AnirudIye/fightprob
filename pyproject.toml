@@ -9,6 +9,9 @@ dependencies = [
     "polars>=1.0",
 ]
 
+[project.scripts]
+fightprob = "fightprob.cli:main"
+
 [dependency-groups]
 dev = [
     "hypothesis>=6.100",

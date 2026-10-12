@@ -1,8 +1,10 @@
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import polars as pl
 import pytest
+from synthetic import make_league, mirror_league
 
 from fightprob.data.context import (
     attach_context,
@@ -12,6 +14,10 @@ from fightprob.data.context import (
     method_features,
 )
 from fightprob.data.names import pair_key
+from fightprob.models.logistic import design_matrix
+from fightprob.models.winner import BASE_COLUMNS, fit_models, predict
+
+FAST: dict[str, Any] = {"max_iter": 40}
 
 # Red is the favourite and likelier to win inside the distance; blue's path is a decision.
 ODDS = (
@@ -117,3 +123,28 @@ def test_attach_context_adds_only_the_chosen_groups(odds_dir: Path) -> None:
         attach_context(fights, groups=("weather",))
     with pytest.raises(ValueError, match="needs the method odds"):
         attach_context(fights, groups=("method",))
+
+
+def test_models_stay_mirror_symmetric_with_context_columns() -> None:
+    fights, rounds, judge_rounds = make_league(300)
+    # A made-up context: one antisymmetric column with gaps, one symmetric column.
+    fights = fights.with_columns(
+        anti_edge=pl.when(pl.int_range(pl.len()) % 7 == 0)
+        .then(None)
+        .otherwise((pl.col("prior") - 0.5) * 3),
+        sym_pace=(pl.int_range(pl.len()) % 5).cast(pl.Float64),
+    )
+    cut = date(2019, 1, 1)
+    models = fit_models(fights, rounds, judge_rounds, cut, None, **FAST)
+    later = fights.filter(pl.col("event_date") >= cut)
+    scored = predict(models, later, rounds)
+    assert "anti_edge" in scored.columns
+    # The linear model reads a missing antisymmetric value as zero.
+    assert design_matrix(scored).shape[1] == 11
+
+    mirrored_fights, mirrored_rounds, _ = mirror_league(later, rounds, judge_rounds)
+    mirrored_fights = mirrored_fights.with_columns(anti_edge=-pl.col("anti_edge"))
+    mirrored = predict(models, mirrored_fights, mirrored_rounds)
+    joined = scored.join(mirrored, on=["fight_id", "after_round"], suffix="_m")
+    for name in BASE_COLUMNS:
+        assert (joined[name] + joined[f"{name}_m"]).to_numpy() == pytest.approx(1.0), name

@@ -64,8 +64,9 @@ def checkpoint_states(
 
     `round_probabilities` has one row per fight-round with `p_round`, the scorecard
     model's probability that a judge gave that round to fighter A. Fighter profiles
-    (`prof_*` columns on the fights) and position-time statistics are carried along
-    when supplied; fights without them get nulls, which the boosted models accept.
+    (`prof_*` columns on the fights), pre-fight context (`anti_*` and `sym_*` columns)
+    and position-time statistics are carried along when supplied; fights without them
+    get nulls, which the boosted models accept.
     """
     pairs = round_pairs(rounds)
     last = pairs.select(
@@ -100,6 +101,9 @@ def state_features(states: pl.DataFrame) -> tuple[Array, Array]:
     prior = pl.col("prior").fill_null(0.5).clip(0.02, 0.98)
     profile_names = [name for name in PROFILE_COLUMNS if f"prof_{name}_a" in states.columns]
     position_names = [name for name in POSITION_STATS if f"{name}_a" in states.columns]
+    # Pre-fight context attached to the fights (see `fightprob.data.context`).
+    extra_anti = sorted(name for name in states.columns if name.startswith("anti_"))
+    extra_sym = sorted(name for name in states.columns if name.startswith("sym_"))
 
     def difference(prefix: str, name: str) -> pl.Expr:
         return (pl.col(f"{prefix}{name}_a") - pl.col(f"{prefix}{name}_b")).alias(f"{prefix}{name}")
@@ -118,6 +122,7 @@ def state_features(states: pl.DataFrame) -> tuple[Array, Array]:
         "last_round_lead",
         *[difference("prof_", name) for name in profile_names],
         *[difference("", name) for name in position_names],
+        *extra_anti,
     )
     sym = states.select(
         pl.col("after_round"),
@@ -125,6 +130,7 @@ def state_features(states: pl.DataFrame) -> tuple[Array, Array]:
         *[total("", name) for name in ("sig_landed", "kd", "td_landed", "ctrl_s", "sub_att")],
         *[total("prof_", name) for name in PROFILE_SUMS if name in profile_names],
         *[total("", name) for name in position_names if name == "ground_control_s"],
+        *extra_sym,
     )
     return as_features(anti), as_features(sym)
 

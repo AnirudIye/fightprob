@@ -28,6 +28,8 @@ DIFFERENTIALS: tuple[tuple[str, float], ...] = (
     ("rounds_led", 1.0),
 )
 FEATURE_NAMES = ("prior_logit", *(name for name, _ in DIFFERENTIALS))
+# Scales of the optional pre-fight context columns (years of age, inches of reach).
+CONTEXT_SCALES = {"anti_age": 5.0, "anti_reach": 5.0}
 
 
 def design_matrix(checkpoints: pl.DataFrame) -> Array:
@@ -35,6 +37,12 @@ def design_matrix(checkpoints: pl.DataFrame) -> Array:
     columns = [(prior / (1 - prior)).log().alias("prior_logit")] + [
         ((pl.col(f"{name}_a") - pl.col(f"{name}_b")) / scale).alias(name)
         for name, scale in DIFFERENTIALS
+    ]
+    # Pre-fight context: a missing value reads as zero, "no information either way".
+    columns += [
+        (pl.col(name).fill_null(0.0) / CONTEXT_SCALES.get(name, 1.0)).alias(name)
+        for name in sorted(checkpoints.columns)
+        if name.startswith("anti_")
     ]
     matrix: Array = checkpoints.select(columns).to_numpy().astype(np.float64)
     return matrix

@@ -4,7 +4,12 @@ from typing import Any
 import polars as pl
 import pytest
 
-from fightprob.eval.market import timed_checkpoints
+from fightprob.eval.market import attach_prices, timed_checkpoints, venue_column
+from fightprob.eval.venues import (
+    agreement,
+    all_agree,
+    attach_venue_prices,
+)
 from fightprob.markets.inplay import kalshi_prints, polymarket_prints, price_from_prints
 from fightprob.markets.polymarket_tape import TRADE_SCHEMA as POLYMARKET_SCHEMA
 from fightprob.markets.tape import TRADE_SCHEMA as KALSHI_SCHEMA
@@ -113,3 +118,54 @@ def test_checkpoints_with_an_impossible_round_length_can_be_dropped() -> None:
     kept = timed_checkpoints(_scored(), times, plausible_rounds=True)
     assert kept["fight_id"].to_list() == ["f1"]
     assert kept["next_start_ts"][0] == BELL + timedelta(seconds=50)
+
+
+def test_venue_prices_are_attached_side_by_side_with_nulls_where_a_venue_is_quiet() -> None:
+    prints = {
+        "kalshi": kalshi_prints(
+            KALSHI_LINKS,
+            pl.DataFrame(
+                [_kalshi("F1-A", -2, 6000), _kalshi("F1-A", 55, 9900)], schema=KALSHI_SCHEMA
+            ),
+        ),
+        "polymarket": polymarket_prints(
+            POLYMARKET_LINKS,
+            pl.DataFrame(
+                [_polymarket("one", -1, 0, 6400), _polymarket("two", 20, 1, 2500)],
+                schema=POLYMARKET_SCHEMA,
+            ),
+        ),
+    }
+    timed = attach_venue_prices(
+        _scored(), _round_times({"f1": 300, "f2": 300, "f3": 300}), prints, [0, 60]
+    ).sort("fight_id")
+    assert timed["fight_id"].to_list() == ["f1", "f2", "f3"]
+    f1, f2, f3 = timed.rows(named=True)
+    assert f1[venue_column("kalshi", 0)] == pytest.approx(0.60)
+    assert f1[venue_column("polymarket", 0)] == pytest.approx(0.64)
+    # Read at +50 s, when the next round starts, so the 0.99 print at +55 s is not seen.
+    assert f1[venue_column("kalshi", 60)] == pytest.approx(0.60)
+    assert f2[venue_column("kalshi", 60)] is None  # no Kalshi market for this fight
+    assert f2[venue_column("polymarket", 0)] is None  # nothing has traded yet
+    assert f2[venue_column("polymarket", 60)] == pytest.approx(0.25)
+    assert f3[venue_column("polymarket", 60)] is None
+
+    again = attach_prices(
+        timed_checkpoints(_scored(), _round_times({"f1": 300})), prints["kalshi"], [0]
+    )
+    assert again[venue_column("market", 0)][0] == pytest.approx(0.60)
+
+
+def test_agreement_counts_shared_picks_and_gaps() -> None:
+    scored = pl.DataFrame(
+        {"m": [0.70, 0.40, 0.55, 0.20], "k": [0.72, 0.60, 0.61, 0.21], "p": [0.80, 0.62, 0.45, 0.2]}
+    )
+    table = {
+        row["pair"]: row
+        for row in agreement(scored, {"model": "m", "K": "k", "P": "p"}).rows(named=True)
+    }
+    assert table["model / K"]["same_pick"] == pytest.approx(0.75)
+    assert table["model / K"]["mean_gap"] == pytest.approx((0.02 + 0.20 + 0.06 + 0.01) / 4)
+    assert table["model / K"]["over_5_points"] == pytest.approx(0.5)
+    assert table["K / P"]["over_10_points"] == pytest.approx(0.25)
+    assert scored.select(all_agree(["m", "k", "p"]))["m"].to_list() == [True, False, False, True]

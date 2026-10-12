@@ -87,6 +87,20 @@ class KalshiPublic:
     def events(self, series_ticker: str) -> Iterator[Json]:
         yield from self._pages("/events", "events", {"series_ticker": series_ticker, "limit": 200})
 
+    def open_events(self, series_ticker: str) -> Iterator[Json]:
+        """Events still trading, each with its markets nested under `markets`."""
+        params: dict[str, str | int] = {
+            "series_ticker": series_ticker,
+            "status": "open",
+            "with_nested_markets": "true",
+            "limit": 200,
+        }
+        yield from self._pages("/events", "events", params)
+
+    def orderbook(self, ticker: str, depth: int = 50) -> Json:
+        """Resting bids of a market: `orderbook_fp.yes_dollars` and `no_dollars`."""
+        return self._get(f"/markets/{ticker}/orderbook", {"depth": depth})
+
     def markets(self, event_ticker: str) -> list[Json]:
         """All markets of an event, from the live and historical tiers."""
         merged: dict[str, Json] = {}

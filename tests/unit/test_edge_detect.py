@@ -4,9 +4,12 @@ from decimal import Decimal
 
 import pytest
 from edge_helpers import FREE, at, quote
+from hypothesis import given
+from hypothesis import strategies as st
 
-from fightprob.edge.detect import detect, evaluate_pair
+from fightprob.edge.detect import detect, evaluate_pair, group_episodes
 from fightprob.edge.domain import (
+    CandidateObservation,
     ConfigError,
     Decision,
     ExperimentConfig,
@@ -153,3 +156,46 @@ def test_detector_compares_both_directions_using_only_the_latest_quote_per_venue
         ("B", "A", Decision.NO_POSITIVE_GROSS_SPREAD),
         ("A", "B", Decision.NO_POSITIVE_GROSS_SPREAD),
     ]
+
+
+def test_episodes_group_consecutive_candidates_without_dropping_observations() -> None:
+    def stream(*bids: tuple[int, str]) -> list[CandidateObservation]:
+        quotes = [quote("A", 0, "99.90", "100.00")]
+        quotes += [quote("B", ms, bid, "101") for ms, bid in bids]
+        patient = dataclasses.replace(FREE, max_quote_age_ms=10**6, max_cross_venue_skew_ms=10**6)
+        return [seen for seen in detect(quotes, patient) if seen.buy_venue_id == "A"]
+
+    seen = stream(
+        (100, "100.50"), (200, "100.70"), (300, "99.00"), (400, "100.40"), (3000, "100.40")
+    )
+    episodes = group_episodes(seen, gap_ms=1000)
+    assert [(e.start, e.end, e.observations) for e in episodes] == [
+        (at(100), at(300), 2),  # ended when the pair stopped qualifying
+        (at(400), at(400), 1),  # not seen again within the gap
+        (at(3000), at(3000), 1),
+    ]
+    assert episodes[0].peak_net_edge == Decimal("0.70") and episodes[0].duration_ms == 200
+    assert len(seen) == 5  # grouping keeps every observation
+
+
+prices = st.decimals(min_value="0.01", max_value="500", places=2)
+sizes = st.decimals(min_value="0.01", max_value="1000", places=2)
+bps = st.decimals(min_value=0, max_value=200, places=1)
+
+
+@given(ask=prices, bid=prices, ask_size=sizes, bid_size=sizes, low=bps, extra=bps, cap=sizes)
+def test_fees_never_raise_net_and_quantity_never_exceeds_any_limit(
+    ask: Decimal, bid: Decimal, ask_size: Decimal, bid_size: Decimal, low: Decimal,
+    extra: Decimal, cap: Decimal,
+) -> None:  # fmt: skip
+    buy = quote("A", 0, "0.01", str(ask), ask_size=str(ask_size))
+    sell = quote("B", 0, str(bid), "999", bid_size=str(bid_size))
+    cheap = dataclasses.replace(DEFAULT, buy_fee_bps=low, sell_fee_bps=low, max_quantity=cap)
+    dear = dataclasses.replace(cheap, buy_fee_bps=low + extra, sell_fee_bps=low + extra)
+    first, second = evaluate_pair(buy, sell, at(0), cheap), evaluate_pair(buy, sell, at(0), dear)
+    assert first.quantity == min(ask_size, bid_size, cap)
+    assert first.net_pnl is not None and second.net_pnl is not None
+    assert second.net_pnl <= first.net_pnl
+    smaller = dataclasses.replace(cheap, max_quantity=cap / 2)
+    capped = evaluate_pair(buy, sell, at(0), smaller).quantity
+    assert capped is not None and first.quantity is not None and capped <= first.quantity

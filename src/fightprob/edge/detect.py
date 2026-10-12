@@ -8,7 +8,9 @@ under one configuration, not an order.
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 from fightprob.edge.domain import (
     CandidateObservation,
@@ -124,3 +126,56 @@ def detect(quotes: Iterable[Quote], config: ExperimentConfig) -> Iterator[Candid
     detector = Detector(config)
     for quote in sorted(quotes, key=lambda q: q.sort_key):
         yield from detector.on_quote(quote)
+
+
+@dataclass(frozen=True)
+class Episode:
+    """Consecutive candidate observations of one instrument, direction and venue pair."""
+
+    instrument_id: str
+    buy_venue_id: str
+    sell_venue_id: str
+    start: datetime
+    end: datetime  # when the pair stopped qualifying, or its last sighting if it never did
+    observations: int
+    peak_net_edge: Decimal
+
+    @property
+    def duration_ms(self) -> float:
+        return (self.end - self.start) / timedelta(milliseconds=1)
+
+
+def group_episodes(observations: Iterable[CandidateObservation], gap_ms: int) -> list[Episode]:
+    """Group candidate observations into episodes; the observations themselves are kept.
+
+    An episode ends when its pair is evaluated and no longer qualifies, or when the
+    candidate is not seen again within `gap_ms`.
+    """
+    gap = timedelta(milliseconds=gap_ms)
+    open_episodes: dict[tuple[str, str, str], Episode] = {}
+    done: list[Episode] = []
+    for observation in observations:
+        key = observation.key
+        current = open_episodes.get(key)
+        is_candidate = observation.decision is Decision.COST_ADJUSTED_CANDIDATE
+        if current is not None and (not is_candidate or observation.event_time - current.end > gap):
+            ended = current.end if is_candidate else min(observation.event_time, current.end + gap)
+            done.append(
+                Episode(*key, current.start, ended, current.observations, current.peak_net_edge)
+            )
+            current = None
+            del open_episodes[key]
+        if is_candidate:
+            assert observation.net_edge_per_unit is not None
+            if current is None:
+                open_episodes[key] = Episode(
+                    *key, observation.event_time, observation.event_time, 1,
+                    observation.net_edge_per_unit,
+                )  # fmt: skip
+            else:
+                open_episodes[key] = Episode(
+                    *key, current.start, observation.event_time, current.observations + 1,
+                    max(current.peak_net_edge, observation.net_edge_per_unit),
+                )  # fmt: skip
+    done.extend(open_episodes.values())
+    return sorted(done, key=lambda e: (e.start, e.instrument_id, e.buy_venue_id, e.sell_venue_id))

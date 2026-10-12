@@ -122,3 +122,16 @@ def test_source_scan_flags_each_suspicious_pattern(tmp_path: Path) -> None:
         "download piped to shell",
         "exfiltration endpoint",
     ]
+
+
+def test_package_removed_by_an_override_is_noted_not_failed() -> None:
+    report = audit_env.Report()
+    dropped = audit_env.Package("opencv-contrib-python", "5.0", audit_env.PYPI_REGISTRY, 0, None)
+    audit_env.check_lock([dropped], report, datetime.now(UTC), frozenset({"opencv-contrib-python"}))
+    assert report.failures == []
+    assert report.notes == [
+        "opencv-contrib-python 5.0: excluded by a dependency override, never installed"
+    ]
+    # The same lock entry without an override is still a failure.
+    audit_env.check_lock([dropped], report, datetime.now(UTC))
+    assert report.failures == ["opencv-contrib-python 5.0: no wheel, would need a source build"]

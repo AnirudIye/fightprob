@@ -21,6 +21,42 @@ DEFAULT_RAW_DIR = Path("data/raw")
 DEFAULT_PROCESSED_DIR = Path("data/processed")
 DEFAULT_LISTINGS = Path("data/corpus/listings.jsonl")
 DEFAULT_MANIFEST = Path("corpus/manifest.csv")
+DEFAULT_MODELS_DIR = Path("data/models")
+SPEED_GATE_MINUTES = 20.0
+
+
+def _video_fetch_models(args: argparse.Namespace) -> int:
+    from fightprob.video.models import fetch_models
+
+    fetch_models(args.models)
+    return 0
+
+
+def _video_benchmark(args: argparse.Namespace) -> int:
+    """Time decoding, person detection and pose on a stretch of one video."""
+    from fightprob.video.benchmark import run_benchmark
+
+    result = run_benchmark(
+        args.video, args.models, start_s=args.start, seconds=args.seconds, detector=args.detector
+    )
+    print(
+        f"{args.video.name}: {result.width}x{result.height} at {result.video_fps:.0f} fps, "
+        f"{result.video_seconds / 60:.1f} minutes"
+    )
+    print(
+        f"timed {result.frames_timed} frames: decode {result.decode_fps:.0f} fps, "
+        f"detect {result.detect_fps:.0f} fps on {result.detect_device}, "
+        f"pose {result.pose_fps:.0f} fps on {result.pose_device} "
+        f"({result.people_per_frame:.1f} people per frame)"
+    )
+    for stride in (1, 2):
+        minutes = result.minutes_for_full_video(stride)
+        verdict = "within" if minutes <= SPEED_GATE_MINUTES else "over"
+        print(
+            f"every {'frame' if stride == 1 else 'second frame'}: about {minutes:.1f} minutes "
+            f"for the whole video ({verdict} the {SPEED_GATE_MINUTES:.0f}-minute gate)"
+        )
+    return 0
 
 
 def _corpus_urls(args: argparse.Namespace) -> int:
@@ -187,6 +223,21 @@ def main(argv: list[str] | None = None) -> int:
     urls.add_argument("--tier", choices=["train", "backtest"])
     urls.add_argument("--limit", type=int)
     urls.set_defaults(func=_corpus_urls)
+
+    video = groups.add_parser("video", help="video models and throughput check")
+    video_commands = video.add_subparsers(dest="command", required=True)
+
+    fetch_models_cmd = video_commands.add_parser("fetch-models", help="download pinned weights")
+    fetch_models_cmd.add_argument("--models", type=Path, default=DEFAULT_MODELS_DIR)
+    fetch_models_cmd.set_defaults(func=_video_fetch_models)
+
+    bench = video_commands.add_parser("benchmark", help="time the pipeline on one video")
+    bench.add_argument("video", type=Path)
+    bench.add_argument("--models", type=Path, default=DEFAULT_MODELS_DIR)
+    bench.add_argument("--start", type=float, default=120.0, help="seconds into the video")
+    bench.add_argument("--seconds", type=float, default=20.0, help="length of video to time")
+    bench.add_argument("--detector", default="yolox_m_person")
+    bench.set_defaults(func=_video_benchmark)
 
     args = parser.parse_args(argv)
     result: int = args.func(args)

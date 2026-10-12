@@ -23,18 +23,28 @@ dev = [
 corpus = [
     "yt-dlp>=2026.1",
 ]
+# Video decoding and pose estimation, all runnable on Apple Silicon.
+video = [
+    "numpy>=2.0",
+    "onnxruntime>=1.19",
+    "rtmlib>=0.0.13",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.0,<0.14"]
 build-backend = "uv_build"
 
 [tool.uv]
+default-groups = ["dev", "corpus", "video"]
 # Supply-chain guards. See tools/audit_env.py and the README's "Dependency safety" section.
 # Only resolve package versions that have been public for a while, so a freshly
 # hijacked release has time to be caught and pulled before it can reach this machine.
 exclude-newer = "2026-09-27T00:00:00Z"
 # Wheels only: installing never runs a third-party setup script.
 no-build = true
+# rtmlib asks for both OpenCV wheels, which install the same cv2/ files over each other.
+# Dropping the contrib one keeps every installed file traceable to a single wheel.
+override-dependencies = ["opencv-contrib-python ; sys_platform == 'never'"]
 
 [tool.ruff]
 line-length = 100
@@ -51,6 +61,10 @@ python_version = "3.12"
 files = ["src", "tests", "tools"]
 mypy_path = "tools"
 strict = true
+
+[[tool.mypy.overrides]]
+module = ["cv2.*", "onnxruntime.*", "rtmlib.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

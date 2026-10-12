@@ -1,0 +1,59 @@
+import hashlib
+import io
+import zipfile
+from pathlib import Path
+
+import httpx
+import pytest
+
+from fightprob.video import models
+from fightprob.video.models import ModelFile, extract_onnx, fetch_models
+
+
+def _archive(onnx: bytes, extra_onnx: bool = False) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as bundle:
+        bundle.writestr("20230928/model/deploy.json", "{}")
+        bundle.writestr("20230928/model/end2end.onnx", onnx)
+        bundle.writestr("20230928/model/run_me.sh", "#!/bin/sh\necho should never be written\n")
+        if extra_onnx:
+            bundle.writestr("20230928/other/end2end.onnx", b"second")
+    return buffer.getvalue()
+
+
+def test_only_the_model_file_is_taken_from_the_archive() -> None:
+    assert extract_onnx(_archive(b"weights")) == b"weights"
+    with pytest.raises(ValueError, match="found 2"):
+        extract_onnx(_archive(b"weights", extra_onnx=True))
+
+
+def test_fetch_verifies_both_hashes_and_writes_only_the_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    archive = _archive(b"weights")
+    good = ModelFile(
+        "tiny",
+        "https://example.test/tiny.zip",
+        hashlib.sha256(archive).hexdigest(),
+        hashlib.sha256(b"weights").hexdigest(),
+        (416, 416),
+    )
+    bad = ModelFile("bad", "https://example.test/bad.zip", "0" * 64, good.onnx_sha256, (416, 416))
+    monkeypatch.setattr(models, "MODELS", {"tiny": good, "bad": bad})
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return httpx.Response(200, content=archive)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(ValueError, match="archive does not match"):
+        fetch_models(tmp_path, ("bad",), client, log=lambda _: None)
+
+    paths = fetch_models(tmp_path, ("tiny",), client, log=lambda _: None)
+    assert paths["tiny"].read_bytes() == b"weights"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["tiny.onnx"]  # nothing else extracted
+
+    calls.clear()
+    fetch_models(tmp_path, ("tiny",), client, log=lambda _: None)
+    assert calls == []  # already present with the pinned hash

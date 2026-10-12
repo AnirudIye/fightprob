@@ -97,6 +97,12 @@ def parse_time(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+def read_overrides(path: Path) -> frozenset[str]:
+    """Names the project has overridden out of the resolution (see [tool.uv] overrides)."""
+    manifest = tomllib.loads(path.read_text()).get("manifest", {})
+    return frozenset(normalise(entry["name"]) for entry in manifest.get("overrides", []))
+
+
 def read_lock(path: Path) -> list[Package]:
     lock = tomllib.loads(path.read_text())
     packages = []
@@ -120,9 +126,14 @@ def read_lock(path: Path) -> list[Package]:
     return packages
 
 
-def check_lock(packages: list[Package], report: Report, now: datetime) -> None:
+def check_lock(
+    packages: list[Package], report: Report, now: datetime, overridden: frozenset[str] = frozenset()
+) -> None:
     for pkg in packages:
         label = f"{pkg.name} {pkg.version}"
+        if pkg.wheel_count == 0 and pkg.name in overridden:
+            report.note(f"{label}: excluded by a dependency override, never installed")
+            continue
         if pkg.registry != PYPI_REGISTRY:
             report.fail(f"{label}: not from PyPI (source: {pkg.registry})")
         if pkg.wheel_count == 0:
@@ -271,15 +282,17 @@ def main() -> int:
     report = Report()
     packages = read_lock(args.lock)
     report.note(f"{len(packages)} third-party packages in {args.lock}")
-    check_lock(packages, report, now)
+    overridden = read_overrides(args.lock)
+    check_lock(packages, report, now, overridden)
+    installable = [p for p in packages if not (p.wheel_count == 0 and p.name in overridden)]
     if not args.offline:
-        check_advisories(packages, report)
-        check_project_age(packages, report, now)
+        check_advisories(installable, report)
+        check_project_age(installable, report, now)
 
     if args.venv:
         site = site_packages(args.venv)
         installed = installed_distributions(site)
-        check_installed_set(packages, installed, args.project, report)
+        check_installed_set(installable, installed, args.project, report)
         check_record_hashes(installed, site, report)
         check_pth_files(site, args.project, report)
         scan_sources(site, report)

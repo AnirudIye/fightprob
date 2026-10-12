@@ -175,6 +175,20 @@ def apply_stack(scored: pl.DataFrame, weights: Array) -> pl.DataFrame:
     return scored.with_columns(p_stack=pl.Series(1 / (1 + np.exp(-features @ weights))))
 
 
+def refit_starts(first: date, last: date, months: int) -> list[date]:
+    """Start dates of consecutive blocks of `months` months, from `first` up to `last`."""
+    if months < 1:
+        raise ValueError("months must be at least 1")
+    starts = [first]
+    while True:
+        total = starts[-1].year * 12 + starts[-1].month - 1 + months
+        # The first of the month, so that a block never starts on a day that does not exist.
+        following = date(total // 12, total % 12 + 1, 1)
+        if following > last:
+            return starts
+        starts.append(following)
+
+
 def walk_forward(
     fights: pl.DataFrame,
     rounds: pl.DataFrame,
@@ -182,6 +196,8 @@ def walk_forward(
     stack_start: date,
     holdout_start: date,
     position_rounds: pl.DataFrame | None = None,
+    *,
+    refit_months: int | None = None,
     **boosting: Any,
 ) -> tuple[pl.DataFrame, pl.DataFrame, Array]:
     """Score a validation stretch and the hold-out period without training on either.
@@ -192,6 +208,10 @@ def walk_forward(
     applied, with those weights, to the hold-out. Returns (validation, hold-out,
     weights); the validation frame has no stacked column, since the stack was fitted
     on it.
+
+    With `refit_months`, the hold-out is cut into blocks of that many months and the
+    base models are refitted before each block on every earlier fight, as a model kept
+    up to date would be. The stack weights stay as fitted on the validation stretch.
     """
     early = fit_models(fights, rounds, judge_rounds, stack_start, position_rounds, **boosting)
     middle = fights.filter(
@@ -200,7 +220,19 @@ def walk_forward(
     validation = predict(early, middle, rounds, position_rounds)
     weights = fit_stack(validation)
 
-    final = fit_models(fights, rounds, judge_rounds, holdout_start, position_rounds, **boosting)
     holdout = fights.filter(pl.col("event_date") >= holdout_start)
-    scored = apply_stack(predict(final, holdout, rounds, position_rounds), weights)
-    return validation, scored, weights
+    last = holdout.select(pl.col("event_date").max()).item()
+    starts = [holdout_start] if refit_months is None else refit_starts(
+        holdout_start, last, refit_months
+    )  # fmt: skip
+    parts = []
+    for start, end in zip(starts, [*starts[1:], None], strict=True):
+        block = holdout.filter(pl.col("event_date") >= start)
+        if end is not None:
+            block = block.filter(pl.col("event_date") < end)
+        if block.height == 0:
+            continue
+        models = fit_models(fights, rounds, judge_rounds, start, position_rounds, **boosting)
+        parts.append(predict(models, block, rounds, position_rounds))
+    scored = apply_stack(pl.concat(parts), weights)
+    return validation, scored.sort("event_date", "fight_id", "after_round"), weights

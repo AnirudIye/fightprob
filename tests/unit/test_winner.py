@@ -14,6 +14,7 @@ from fightprob.models.winner import (
     BASE_COLUMNS,
     fit_models,
     predict,
+    refit_starts,
     round_probabilities,
     walk_forward,
 )
@@ -120,3 +121,43 @@ def test_walk_forward_never_scores_fights_it_trained_on() -> None:
     assert len(weights) == len(BASE_COLUMNS)
     assert holdout["p_stack"].is_between(0, 1).all()
     assert "p_stack" not in validation.columns
+
+
+def test_refit_blocks_start_on_the_first_of_a_month_and_cover_the_hold_out() -> None:
+    starts = refit_starts(date(2023, 10, 7), date(2024, 12, 31), 6)
+    assert starts == [date(2023, 10, 7), date(2024, 4, 1), date(2024, 10, 1)]
+    assert refit_starts(date(2024, 1, 31), date(2024, 3, 1), 1) == [
+        date(2024, 1, 31), date(2024, 2, 1), date(2024, 3, 1),
+    ]  # fmt: skip
+    assert refit_starts(date(2024, 5, 5), date(2024, 5, 20), 12) == [date(2024, 5, 5)]
+    with pytest.raises(ValueError, match="at least 1"):
+        refit_starts(date(2024, 1, 1), date(2025, 1, 1), 0)
+
+
+def test_refitting_changes_only_later_blocks_and_never_sees_its_own_block() -> None:
+    start, second = date(2022, 6, 1), date(2023, 6, 1)
+    arguments = (ROUNDS, JUDGE_ROUNDS, date(2020, 1, 1), start, None)
+    _, frozen, weights = walk_forward(FIGHTS, *arguments, **FAST)
+    _, refit, refit_weights = walk_forward(FIGHTS, *arguments, refit_months=12, **FAST)
+    assert refit_weights == pytest.approx(weights)
+    keys = ["fight_id", "after_round"]
+    assert refit.select(keys).rows() == frozen.select(keys).rows()
+    joined = frozen.join(refit, on=keys, suffix="_refit")
+    first_block = joined.filter(pl.col("event_date") < second)
+    later = joined.filter(pl.col("event_date") >= second)
+    # Before the first refit the two are the same model; after it they are not.
+    assert first_block["p_stack_refit"].to_numpy() == pytest.approx(first_block["p_stack"])
+    assert first_block.height > 0 and later.height > 0
+    moved = (later["p_stack_refit"] - later["p_stack"]).abs().to_numpy()
+    assert moved.max() > 1e-6
+
+    # Reversing every result from the last block on must change nothing: each block is
+    # predicted by models fitted on earlier fights only.
+    last = refit_starts(start, max(FIGHTS["event_date"].to_list()), 12)[-1]
+    assert last > second
+    flipped = pl.when(pl.col("outcome") == "a").then(pl.lit("b")).otherwise(pl.lit("a"))
+    changed = FIGHTS.with_columns(
+        outcome=pl.when(pl.col("event_date") >= last).then(flipped).otherwise(pl.col("outcome"))
+    )
+    _, again, _ = walk_forward(changed, *arguments, refit_months=12, **FAST)
+    assert again["p_stack"].to_numpy() == pytest.approx(refit["p_stack"].to_numpy())

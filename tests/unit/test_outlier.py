@@ -13,6 +13,10 @@ from fightprob.markets.tape import TRADE_SCHEMA as KALSHI_SCHEMA
 Json = dict[str, Any]
 BELL = datetime(2026, 10, 11, 2, 0, tzinfo=UTC)
 TS = pl.Datetime("us", "UTC")
+ASK_SCHEMA: dict[str, pl.DataType | type[pl.DataType]] = {
+    "fight_id": pl.String, "ts": TS, "side": pl.String, "price_e4": pl.Int64, "size_e2": pl.Int64,
+}  # fmt: skip
+ONE_LOOK = Settings(scan_offsets_s=(10,))
 
 
 def _at(seconds: float) -> datetime:
@@ -24,6 +28,17 @@ def _prints(rows: list[tuple[str, float, int]]) -> pl.DataFrame:
     return pl.DataFrame(
         [{"fight_id": f, "ts": _at(s), "price_a_e4": p, "size_e2": 100} for f, s, p in rows],
         schema={"fight_id": pl.String, "ts": TS, "price_a_e4": pl.Int64, "size_e2": pl.Int64},
+    )
+
+
+def _asks(rows: list[tuple[str, float, str, int, int]]) -> pl.DataFrame:
+    """(fight, seconds from the bell, fighter bought, price, size in 1e-2 contracts)."""
+    return pl.DataFrame(
+        [
+            {"fight_id": f, "ts": _at(s), "side": side, "price_e4": p, "size_e2": size}
+            for f, s, side, p, size in rows
+        ],
+        schema=ASK_SCHEMA,
     )
 
 
@@ -158,6 +173,119 @@ def test_comparison_rules_ignore_the_model_or_the_second_venue() -> None:
     }
     assert (model["f1"]["far_venue"], model["f1"]["side"]) == (KALSHI, "a")
     assert (model["f2"]["far_venue"], model["f2"]["side"]) == (KALSHI, "b")
+
+
+def test_an_order_fills_only_at_its_limit_inside_its_window_and_up_to_what_traded() -> None:
+    asks = _asks(
+        [
+            ("f1", 11, "a", 4800, 5_000),  # before the order arrives
+            ("f1", 13, "b", 4000, 9_000),  # the other fighter
+            ("f1", 14, "a", 5100, 9_000),  # above the limit of 0.50
+            ("f1", 15, "a", 4800, 5_000),
+            ("f1", 20, "a", 5000, 30_000),
+            ("f1", 40, "a", 4000, 9_000),  # after the window
+        ]
+    )
+    leg = outlier.fill(asks, POLYMARKET, "a", 0.48, 20_000, _at(12), _at(32), True, Settings())
+    assert leg.filled_e2 == 20_000 and leg.last_fill == _at(20)
+    assert leg.cost_e4 == 50 * 4800 + 150 * 5000
+    assert leg.average_price == pytest.approx(0.495)
+    assert leg.payoff_e4 == 200 * 10_000
+    fees = outlier.taker_fee_e4(POLYMARKET, 4800, 5_000, Settings()) + outlier.taker_fee_e4(
+        POLYMARKET, 5000, 15_000, Settings()
+    )
+    assert leg.fee_e4 == fees and leg.pnl_e4 == leg.payoff_e4 - leg.cost_e4 - fees
+    lost = outlier.fill(asks, POLYMARKET, "a", 0.48, 20_000, _at(12), _at(32), False, Settings())
+    assert lost.payoff_e4 == 0 and lost.pnl_e4 < 0
+    nothing = outlier.fill(asks, POLYMARKET, "a", 0.30, 20_000, _at(12), _at(32), True, Settings())
+    assert nothing.filled_e2 == 0 and nothing.average_price is None and nothing.pnl_e4 == 0
+
+
+def _one_signal() -> tuple[pl.DataFrame, dict[str, pl.DataFrame]]:
+    """The model 0.62 and Kalshi 0.60 agree; Polymarket shows fighter A at 0.48."""
+    prints = {KALSHI: _prints([("f1", 5, 6000)]), POLYMARKET: _prints([("f1", 6, 4800)])}
+    return _timed([("f1", 0.62, False)]), prints
+
+
+def test_a_filled_pair_pays_a_dollar_a_contract_whoever_wins() -> None:
+    timed, prints = _one_signal()
+    asks = {
+        POLYMARKET: _asks([("f1", 14, "a", 4800, 50_000)]),
+        KALSHI: _asks([("f1", 15, "b", 4000, 10_000), ("f1", 18, "b", 4100, 50_000)]),
+    }
+    results = {}
+    for a_won in (True, False):
+        trades = outlier.simulate(timed.with_columns(a_won=pl.lit(a_won)), prints, asks, ONE_LOOK)
+        assert trades.height == 1
+        row = trades.row(0, named=True)
+        # $100 at 0.48 buys 208 whole contracts; the hedge buys the same number.
+        assert row["far_contracts"] == 208 and row["near_contracts"] == 208
+        assert row["far_price"] == pytest.approx(0.48)
+        # The far leg fills at +14 s and the hedge arrives two seconds later, so the
+        # 0.40 offer at +15 s came too early to count and it pays 0.41.
+        assert row["near_price"] == pytest.approx(0.41)
+        results[a_won] = row["far_pnl"] + row["near_pnl"]
+        assert (row["far_pnl"] > 0) == a_won and (row["near_pnl"] > 0) != a_won
+    fees = (
+        outlier.taker_fee_e4(POLYMARKET, 4800, 20_800, ONE_LOOK)
+        + outlier.taker_fee_e4(KALSHI, 4100, 20_800, ONE_LOOK)
+    ) / 10_000
+    assert results[True] == pytest.approx(results[False])
+    assert results[True] == pytest.approx(208 * (1 - 0.48 - 0.41) - fees)
+
+
+def test_the_hedge_waits_for_the_far_leg_and_covers_only_what_filled() -> None:
+    timed, prints = _one_signal()
+    hedge = _asks([("f1", 13, "b", 4000, 90_000), ("f1", 30, "b", 4000, 90_000)])
+    none = outlier.simulate(timed, prints, {POLYMARKET: _asks([]), KALSHI: hedge}, ONE_LOOK)
+    row = none.row(0, named=True)
+    # Nothing was on offer on the far venue, so no hedge is left standing alone.
+    assert row["far_contracts"] == 0 and row["near_contracts"] == 0 and row["near_pnl"] == 0
+
+    part = {POLYMARKET: _asks([("f1", 25, "a", 4900, 3_000)]), KALSHI: hedge}
+    row = outlier.simulate(timed, prints, part, ONE_LOOK).row(0, named=True)
+    # 30 contracts filled at +25 s; the hedge arrives two seconds later and takes 30.
+    assert row["far_contracts"] == 30 and row["near_contracts"] == 30
+
+    late = {POLYMARKET: _asks([("f1", 25, "a", 4900, 3_000)]), KALSHI: hedge}
+    row = outlier.simulate(_timed([("f1", 0.62, False)], 28), prints, late, ONE_LOOK).row(
+        0, named=True
+    )
+    # The next round starts at +28 s, before the hedge's trade at +30 s: no hedge.
+    assert row["far_contracts"] == 30 and row["near_contracts"] == 0
+
+
+def test_no_signal_means_no_trades_and_an_empty_summary() -> None:
+    prints = {KALSHI: _prints([("f1", 5, 6000)]), POLYMARKET: _prints([("f1", 6, 6100)])}
+    trades = outlier.simulate(_timed([("f1", 0.62, True)]), prints, {}, ONE_LOOK)
+    assert trades.height == 0
+    summary = outlier.summarise(trades, ["far"])
+    assert summary["signals"] == 0 and summary["pnl"] == 0.0 and summary["return_on_cost"] is None
+
+
+def test_summary_adds_the_legs_and_gives_an_interval_only_with_enough_fights() -> None:
+    rows = [
+        {"fight_id": f"f{i}", "far_contracts": 100.0, "far_cost": 40.0, "far_fee": 1.0,
+         "far_pnl": pnl, "near_contracts": 100.0, "near_cost": 55.0, "near_fee": 1.5,
+         "near_pnl": 2.5 - pnl}
+        for i, pnl in enumerate([59.0, -41.0, 59.0, -41.0, 59.0, -41.0])
+    ]  # fmt: skip
+    rows.append({**rows[0], "fight_id": "unfilled", "far_contracts": 0.0, "far_cost": 0.0,
+                 "far_fee": 0.0, "far_pnl": 0.0, "near_contracts": 0.0, "near_cost": 0.0,
+                 "near_fee": 0.0, "near_pnl": 0.0})  # fmt: skip
+    trades = pl.DataFrame(rows)
+    one = outlier.summarise(trades, ["far"])
+    assert (one["signals"], one["traded"], one["fights"], one["winners"]) == (7, 6, 6, 3)
+    assert one["pnl"] == pytest.approx(54.0) and one["cost"] == pytest.approx(246.0)
+    assert one["return_on_cost"] == pytest.approx(54.0 / 246.0)
+    assert one["pnl_low"] < one["pnl"] < one["pnl_high"]
+    pair = outlier.summarise(trades, ["far", "near"])
+    # Every pair locks in the same $2.50, so the interval has no width.
+    assert pair["pnl"] == pytest.approx(15.0) and pair["winners"] == 6
+    assert pair["pnl_low"] == pytest.approx(15.0) and pair["pnl_high"] == pytest.approx(15.0)
+    assert pair["fees"] == pytest.approx(15.0)
+    few = outlier.summarise(trades.head(3), ["far"])
+    assert few["pnl_low"] is None and few["pnl_high"] is None
 
 
 def test_looser_thresholds_never_remove_a_signal() -> None:

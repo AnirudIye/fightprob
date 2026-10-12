@@ -5,9 +5,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import timedelta
 
+import numpy as np
 import polars as pl
+from numpy.typing import NDArray
 
 from fightprob.markets.inplay import WINDOW, kalshi_prints, price_from_prints
+from fightprob.models.logistic import fit_logistic
 
 KEYS = ["fight_id", "after_round"]
 
@@ -107,3 +110,24 @@ def log_odds(column: str) -> pl.Expr:
 def blend(first: str, second: str) -> pl.Expr:
     """Equal-weight average of two probabilities in log-odds. Nothing is fitted."""
     return 1 / (1 + (-(log_odds(first) + log_odds(second)) / 2).exp())
+
+
+def fit_anchor(
+    scored: pl.DataFrame, columns: Sequence[str], l2: float = 1.0
+) -> NDArray[np.float64]:
+    """Weights of a no-intercept logistic regression on the log-odds of the named columns.
+
+    Fitted on market prices and the model together, it says how much weight the model
+    earns once the price is known. With no intercept, swapping the fighters flips the
+    combined probability exactly.
+    """
+    features = scored.select([log_odds(column).alias(column) for column in columns]).to_numpy()
+    return fit_logistic(features, scored["a_won"].cast(pl.Float64).to_numpy(), l2)
+
+
+def anchored(columns: Sequence[str], weights: Sequence[float]) -> pl.Expr:
+    """The combined probability for weights from `fit_anchor`."""
+    total = pl.sum_horizontal(
+        [log_odds(column) * float(weight) for column, weight in zip(columns, weights, strict=True)]
+    )
+    return 1 / (1 + (-total).exp())

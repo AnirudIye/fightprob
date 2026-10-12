@@ -1,10 +1,17 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import numpy as np
 import polars as pl
 import pytest
 
-from fightprob.eval.market import attach_market_prices, blend, market_column
+from fightprob.eval.market import (
+    anchored,
+    attach_market_prices,
+    blend,
+    fit_anchor,
+    market_column,
+)
 from fightprob.eval.metrics import bootstrap_gap, correct, surprise
 from fightprob.markets.inplay import price_at
 from fightprob.markets.tape import TRADE_SCHEMA
@@ -151,3 +158,23 @@ def test_bootstrap_gap_resamples_whole_fights() -> None:
     loss, loss_low, loss_high = bootstrap_gap(scored, "good", "bad", surprise)
     assert loss < 0 and loss_low < loss < loss_high < 0  # lower log-loss is better
     assert bootstrap_gap(scored, "good", "good", correct) == (0.0, 0.0, 0.0)
+
+
+def test_anchor_gives_its_weight_to_the_column_that_carries_the_result() -> None:
+    rng = np.random.default_rng(0)
+    truth = rng.uniform(0.05, 0.95, size=4000)
+    scored = pl.DataFrame(
+        {
+            "a_won": rng.uniform(size=4000) < truth,
+            "p_price": truth,  # the true probability
+            "p_noise": rng.uniform(0.05, 0.95, size=4000),  # unrelated to the result
+        }
+    )
+    weights = fit_anchor(scored, ["p_price", "p_noise"])
+    assert weights[0] == pytest.approx(1.0, abs=0.1) and abs(weights[1]) < 0.1
+    combined = scored.with_columns(p=anchored(["p_price", "p_noise"], weights.tolist()))
+    assert np.abs((combined["p"] - combined["p_price"]).to_numpy()).max() < 0.05
+    # No intercept: swapping the fighters flips the combined probability exactly.
+    mirrored = scored.with_columns(p_price=1 - pl.col("p_price"), p_noise=1 - pl.col("p_noise"))
+    flipped = mirrored.select(p=anchored(["p_price", "p_noise"], weights.tolist()))["p"]
+    assert (combined["p"] + flipped).to_numpy() == pytest.approx(1.0)

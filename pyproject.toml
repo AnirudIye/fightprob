@@ -30,13 +30,19 @@ video = [
     "onnxruntime>=1.19",
     "rtmlib>=0.0.13",
 ]
+# Local REST API and dashboard for the cross-venue engine. No extras: no reload
+# watcher, no alternative event loop, no bundled CLI.
+api = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.0,<0.14"]
 build-backend = "uv_build"
 
 [tool.uv]
-default-groups = ["dev", "corpus", "video"]
+default-groups = ["dev", "corpus", "video", "api"]
 # Supply-chain guards. See tools/audit_env.py and the README's "Dependency safety" section.
 # Only resolve package versions that have been public for a while, so a freshly
 # hijacked release has time to be caught and pulled before it can reach this machine.

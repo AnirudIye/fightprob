@@ -8,6 +8,7 @@ and predictions are averaged over both, so P(A) for a fight equals P(B) for its 
 
 from __future__ import annotations
 
+import warnings
 from typing import Any
 
 import numpy as np
@@ -16,6 +17,8 @@ from sklearn.ensemble import HistGradientBoostingClassifier
 
 Array = NDArray[np.float64]
 
+# scikit-learn warns about its own internal thread handling on every prediction.
+warnings.filterwarnings("ignore", message=".*sklearn.utils.parallel.delayed.*")
 
 DEFAULT_PARAMS: dict[str, Any] = {
     "max_iter": 200,

@@ -15,6 +15,7 @@ from fightprob.models.winner import (
     fit_models,
     predict,
     round_probabilities,
+    walk_forward,
 )
 
 FAST: dict[str, Any] = {"max_iter": 40}
@@ -106,3 +107,16 @@ def test_pipeline_beats_the_prior_and_is_mirror_symmetric() -> None:
     joined = scored.join(mirrored, on=["fight_id", "after_round"], suffix="_m")
     for name in BASE_COLUMNS:
         assert (joined[name] + joined[f"{name}_m"]).to_numpy() == pytest.approx(1.0), name
+
+
+def test_walk_forward_never_scores_fights_it_trained_on() -> None:
+    validation, holdout, weights = walk_forward(
+        FIGHTS, ROUNDS, JUDGE_ROUNDS, date(2020, 1, 1), date(2022, 6, 1), None, **FAST
+    )
+    validation_dates = validation["event_date"].to_list()
+    assert min(validation_dates) >= date(2020, 1, 1)
+    assert max(validation_dates) < date(2022, 6, 1)
+    assert min(holdout["event_date"].to_list()) >= date(2022, 6, 1)
+    assert len(weights) == len(BASE_COLUMNS)
+    assert holdout["p_stack"].is_between(0, 1).all()
+    assert "p_stack" not in validation.columns

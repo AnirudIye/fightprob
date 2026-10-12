@@ -12,22 +12,29 @@ This is a research project. It places no orders and holds no real money.
 ## Status
 
 Week 1 of 8 (data and market backfill) is complete except for the video speed test,
-which needs one downloaded fight.
+which needs one downloaded fight. A first stats-only model is in place as the starting
+point for weeks 2 and 3.
 
-## Baselines to beat
+## Results so far
 
 Share of correct winner picks at each round break, among fights still in progress.
-Fights with a pre-fight market probability only; the stat-sheet leader is whoever has
+The model is a logistic regression on the pre-fight market probability and cumulative
+stat differentials, trained on 4,078 fights before 7 October 2023 and tested on the
+1,000 most recent fights with a pre-fight price. No video is involved yet.
+
+| After round | Test fights | Model | Pre-fight favourite | Stat-sheet leader |
+|---|---|---|---|---|
+| 1 | 1,000 | 71.6% | 68.6% | 66.9% |
+| 2 | 790 | 78.6% | 68.9% | 72.7% |
+| 3 (five-round fights) | 80 | 75.0% | 60.0% | 78.1% |
+| 4 (five-round fights) | 71 | 84.5% | 60.6% | 83.1% |
+
+After rounds 1 and 2 the model beats both baselines with a 95% bootstrap interval that
+excludes zero. After rounds 3 and 4 the samples are too small to separate it from the
+stat-sheet leader, who is ahead after round 3. The stat-sheet leader is whoever has
 landed more significant strikes so far.
 
-| After round | Fights | Pre-fight favourite | Stat-sheet leader |
-|---|---|---|---|
-| 1 | 5,078 | 66.0% | 66.4% |
-| 2 | 3,968 | 65.4% | 74.5% |
-| 3 (five-round fights) | 344 | 64.7% | 78.2% |
-| 4 (five-round fights) | 301 | 65.1% | 80.1% |
-
-Reproduce with `uv run fightprob eval baselines`.
+Reproduce with `uv run fightprob eval model` and `uv run fightprob eval baselines`.
 
 ## Setup
 
@@ -45,6 +52,7 @@ uv run fightprob kalshi backfill       # public trade tape for UFC winner market
 uv run fightprob kalshi verify         # tape volume against published volume
 uv run fightprob data build            # processed tables under data/processed/
 uv run fightprob eval baselines        # accuracy of the baselines per checkpoint
+uv run fightprob eval model            # first model against the baselines, held-out fights
 uv run fightprob corpus list           # list full-fight uploads (ids and titles only)
 uv run fightprob corpus build          # match uploads to fights, write corpus/manifest.csv
 uv run fightprob video fetch-models    # pinned pose and person-detector weights

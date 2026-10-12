@@ -90,6 +90,7 @@ source = { editable = "." }
 default-groups = ["corpus", "dev", "video"]
 dependencies = [
     { name = "httpx" },
+    { name = "numpy" },
     { name = "polars" },
 ]
 
@@ -104,7 +105,6 @@ dev = [
     { name = "ruff" },
 ]
 video = [
-    { name = "numpy" },
     { name = "onnxruntime" },
     { name = "rtmlib" },
 ]
@@ -112,6 +112,7 @@ video = [
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
+    { name = "numpy", specifier = ">=2.0" },
     { name = "polars", specifier = ">=1.0" },
 ]
 
@@ -124,7 +125,6 @@ dev = [
     { name = "ruff", specifier = ">=0.6" },
 ]
 video = [
-    { name = "numpy", specifier = ">=2.0" },
     { name = "onnxruntime", specifier = ">=1.19" },
     { name = "rtmlib", specifier = ">=0.0.13" },
 ]

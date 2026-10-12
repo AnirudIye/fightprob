@@ -12,11 +12,13 @@ from fightprob.corpus.manifest import match_listings, read_listings, select_corp
 from fightprob.data.build import build_tables
 from fightprob.data.sources import fetch_raw
 from fightprob.data.ufc_live import DEFAULT_LAST_EVENT, LiveFeed, crawl
-from fightprob.eval.baselines import score
+from fightprob.eval.baselines import score, strike_leader
 from fightprob.eval.checkpoints import build_checkpoints
+from fightprob.eval.metrics import summarise
 from fightprob.markets.kalshi import KalshiPublic
 from fightprob.markets.tape import backfill_series, load_markets, load_trades, reconcile_volume
 from fightprob.markets.units import COUNT_SCALE
+from fightprob.models.logistic import RoundModel
 
 DEFAULT_KALSHI_DIR = Path("data/kalshi")
 DEFAULT_RAW_DIR = Path("data/raw")
@@ -80,6 +82,32 @@ def _eval_baselines(args: argparse.Namespace) -> int:
         first = str(recent_ids["event_date"].min())
         print(f"\nMost recent {recent_ids.height} of them (from {first}):")
         print(score(holdout))
+    return 0
+
+
+def _eval_model(args: argparse.Namespace) -> int:
+    """Train on older fights, test on the most recent ones, and compare with the baselines."""
+    fights = pl.read_parquet(args.processed / "fights.parquet")
+    rounds = pl.read_parquet(args.processed / "rounds.parquet")
+    priced = build_checkpoints(fights, rounds).filter(pl.col("prior").is_not_null())
+    recent = priced.select("fight_id", "event_date").unique().sort("event_date").tail(args.holdout)
+    start = recent.select(pl.col("event_date").min()).item()
+    train = priced.filter(pl.col("event_date") < start)
+    test = priced.join(recent.select("fight_id"), on="fight_id", how="semi")
+    scored = (
+        RoundModel.fit(train)
+        .predict(test)
+        .with_columns(p_favourite=pl.col("prior"), p_strike_leader=strike_leader())
+    )
+    print(
+        f"trained on {train['fight_id'].n_unique()} fights before {start!s}, "
+        f"tested on the {recent.height} most recent"
+    )
+    columns = {"model": "p_model", "favourite": "p_favourite", "strike_leader": "p_strike_leader"}
+    summary = summarise(scored, columns)
+    with pl.Config(tbl_cols=12, float_precision=3, tbl_width_chars=160):
+        print(summary.select("after_round", "fights", pl.col("^.*_acc$")))
+        print(summary.select("after_round", "model_logloss", "favourite_logloss"))
     return 0
 
 
@@ -234,6 +262,11 @@ def main(argv: list[str] | None = None) -> int:
     baselines.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED_DIR)
     baselines.add_argument("--holdout", type=int, default=1000, help="most recent N fights")
     baselines.set_defaults(func=_eval_baselines)
+
+    model_eval = eval_commands.add_parser("model", help="first model against the baselines")
+    model_eval.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED_DIR)
+    model_eval.add_argument("--holdout", type=int, default=1000, help="most recent N fights")
+    model_eval.set_defaults(func=_eval_model)
 
     corpus = groups.add_parser("corpus", help="video manifest (ids only, no footage)")
     corpus_commands = corpus.add_subparsers(dest="command", required=True)

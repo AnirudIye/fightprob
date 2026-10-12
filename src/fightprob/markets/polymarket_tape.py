@@ -20,6 +20,8 @@ from typing import Any
 
 import polars as pl
 
+from fightprob.data.names import char_dice
+from fightprob.markets.matching import match_fights
 from fightprob.markets.polymarket import PolymarketFight, PolymarketPublic
 from fightprob.markets.units import COUNT_SCALE, PRICE_SCALE
 
@@ -87,3 +89,49 @@ def backfill(
 
 def load_trades(out_dir: Path) -> pl.DataFrame:
     return pl.read_parquet(out_dir / "trades" / "*.parquet")
+
+
+EXACT_MATCHES = ("full_name", "last_name")
+LINK_SCHEMA: dict[str, pl.DataType | type[pl.DataType]] = {
+    "fight_id": pl.String,
+    "slug": pl.String,
+    "match": pl.String,
+    "first_is_a": pl.Boolean,
+    "fee_rate": pl.Float64,
+}
+
+
+def link_fights(fights: pl.DataFrame, polymarket_fights: pl.DataFrame) -> pl.DataFrame:
+    """Match Polymarket winner markets to fights; say which outcome is fighter A.
+
+    Only identical full names or identical family names within two days are accepted.
+    The orientation scores both whole assignments of the two outcomes to the two
+    fighters, and a fight where they tie is left out: judging one name alone can pick
+    the wrong fighter when the two share a family name.
+    """
+    columns = ("fighter_a", "fighter_b", "event_date")
+    seekers = list(polymarket_fights.select("slug", "fee_rate", *columns).iter_rows(named=True))
+    pool = list(fights.select("fight_id", *columns).iter_rows(named=True))
+    matched = match_fights(seekers, pool, seeker_id="slug", pool_id="fight_id")
+    listed = {row["slug"]: row for row in seekers}
+    rows = []
+    for slug, (fight, how) in sorted(matched.items()):
+        market = listed[slug]
+        straight = char_dice(market["fighter_a"], fight["fighter_a"]) + char_dice(
+            market["fighter_b"], fight["fighter_b"]
+        )
+        crossed = char_dice(market["fighter_a"], fight["fighter_b"]) + char_dice(
+            market["fighter_b"], fight["fighter_a"]
+        )
+        if how not in EXACT_MATCHES or straight == crossed:
+            continue
+        rows.append(
+            {
+                "fight_id": fight["fight_id"],
+                "slug": slug,
+                "match": how,
+                "first_is_a": straight > crossed,
+                "fee_rate": market["fee_rate"],
+            }
+        )
+    return pl.DataFrame(rows, schema=LINK_SCHEMA).sort("fight_id")

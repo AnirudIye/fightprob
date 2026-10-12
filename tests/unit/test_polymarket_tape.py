@@ -7,6 +7,8 @@ import polars as pl
 from fightprob.markets.polymarket import PolymarketFight
 from fightprob.markets.polymarket_tape import (
     backfill,
+    fights_frame,
+    link_fights,
     load_trades,
     trades_frame,
 )
@@ -66,3 +68,49 @@ def test_backfill_writes_each_fight_once_and_skips_what_is_on_disk(tmp_path: Pat
     assert again.asked == []
     assert backfill(again, tmp_path, refresh=True, limit=1, log=lambda _: None) == (1, 1)  # type: ignore[arg-type]
     assert len(again.asked) == 1
+
+
+def _fight_table(rows: list[tuple[str, str, str]]) -> pl.DataFrame:
+    return pl.DataFrame(
+        [
+            {"fight_id": fight, "fighter_a": first, "fighter_b": second,
+             "event_date": date(2026, 10, 10)}
+            for fight, first, second in rows
+        ]
+    )  # fmt: skip
+
+
+def test_markets_are_linked_by_exact_names_and_oriented_to_fighter_a() -> None:
+    fights = _fight_table(
+        [
+            ("f1", "Brendan Allen", "Christian Leroy Duncan"),
+            ("f2", "Loopy Godinez", "Ketlen Souza"),
+            ("f3", "Song Yadong", "Petr Yan"),
+        ]
+    )
+    markets = fights_frame(
+        [
+            _market("straight", "Brendan Allen", "Christian Leroy Duncan"),
+            # Listed the other way round, a day later in UTC, with a different first name.
+            _market("crossed", "Ketlen Souza", "Lupita Godinez", date(2026, 10, 11)),
+            # Only letter overlap matches this one: a guess, so it is left out.
+            _market("guess", "Yadong Song", "Peter Yan"),
+            _market("elsewhere", "Nobody Here", "Someone Else"),
+        ]
+    )
+    links = link_fights(fights, markets)
+    assert links.select("fight_id", "slug", "match", "first_is_a").rows() == [
+        ("f1", "straight", "full_name", True),
+        ("f2", "crossed", "last_name", False),
+    ]
+    assert links["fee_rate"].to_list() == [0.05, 0.05]
+
+
+def test_fighters_sharing_a_family_name_are_oriented_by_both_names() -> None:
+    fights = _fight_table([("f1", "Zed Silva", "Abe Silva"), ("f2", "Kim Lee", "Kim Lee")])
+    markets = fights_frame(
+        [_market("brothers", "Abe Silva", "Zed Silva"), _market("twins", "Kim Lee", "Kim Lee")]
+    )
+    links = link_fights(fights, markets)
+    # The first is told apart by given names; the second cannot be, so it is left out.
+    assert links.select("slug", "first_is_a").rows() == [("brothers", False)]

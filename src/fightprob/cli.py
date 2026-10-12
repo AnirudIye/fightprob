@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -492,6 +493,103 @@ def _eval_fight(args: argparse.Namespace) -> int:
     return 0
 
 
+def _outlier_line(label: str, summary: dict[str, object]) -> str:
+    if not summary["traded"]:
+        return f"  {label:28} {summary['signals']} signals, none filled"
+    interval = (
+        f" (95% {summary['pnl_low']:+,.0f} to {summary['pnl_high']:+,.0f})"
+        if summary["pnl_low"] is not None
+        else " (too few fights for an interval)"
+    )
+    return (
+        f"  {label:28} {summary['signals']} signals, {summary['traded']} filled in "
+        f"{summary['fights']} fights, {summary['winners']} profitable; paid "
+        f"${summary['cost']:,.0f} incl. ${summary['fees']:,.2f} fees; profit "
+        f"${summary['pnl']:+,.2f}{interval}, {summary['return_on_cost']:+.1%} on cost"
+    )
+
+
+def _eval_outlier(args: argparse.Namespace) -> int:
+    """Paper trades where the model and one venue agree and the other is the outlier."""
+    _, holdout, _, holdout_start, _ = _score_holdout(
+        args.processed, args.holdout, args.stack_start, refit_months=args.refit_months
+    )
+    prints, asks, _, _ = _venue_tapes(args)
+    timed = attach_venue_prices(
+        holdout, pl.read_parquet(args.processed / "round_times.parquet"), prints, []
+    )
+    base = outlier.Settings(
+        close=args.close,
+        far=args.far,
+        stake=args.stake,
+        latency_s=args.latency,
+        fill_window_s=args.fill_window,
+        slippage=args.slippage,
+        max_price_age_s=args.max_age,
+    )
+    looks = outlier.scan(timed, prints, base)
+    breaks = looks.select("fight_id", "after_round").unique().height
+    print(
+        f"hold-out from {holdout_start!s}: {breaks} round breaks of "
+        f"{looks['fight_id'].n_unique()} fights have a fresh price on both venues at some "
+        f"look ({looks.height} looks, every 10 s from the bell to the next round)"
+    )
+    print(
+        f"rule: the model within {args.close:.2f} of one venue and at least {args.far:.2f} from "
+        f"the other. ${args.stake:,.0f} on the far venue, hedged contract for contract on "
+        f"the near one; {args.latency:g} s latency, fills for {args.fill_window:g} s up to "
+        f"{args.slippage:.2f} above the price seen, taker fees, held to settlement. Paper only."
+    )
+    trades = outlier.simulate(timed, prints, asks, base)
+    if trades.height:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        trades.write_csv(args.out)
+        shown = trades.select(
+            "fight_id", "after_round", "look_s", pl.col("^p_(model|kalshi|polymarket)$").round(3),
+            "far_venue", "side", "a_won", "far_contracts", pl.col("far_price").round(3),
+            pl.col("far_pnl").round(2), "near_contracts", pl.col("near_price").round(3),
+            pl.col("near_pnl").round(2),
+        )  # fmt: skip
+        with pl.Config(
+            tbl_rows=60, tbl_cols=16, tbl_width_chars=220, tbl_hide_dataframe_shape=True
+        ):
+            print(shown)
+        print(f"every signal is saved to {args.out}")
+    print("\nmodel-and-one-venue rule:")
+    print(_outlier_line("far venue only (directional)", outlier.summarise(trades, ["far"])))
+    print(_outlier_line("with the hedge (pair)", outlier.summarise(trades, ["far", "near"])))
+
+    print("\ncomparisons, same execution:")
+    against = outlier.simulate(timed, prints, asks, replace(base, rule=outlier.MODEL))
+    print(_outlier_line("model against Kalshi alone", outlier.summarise(against, ["far"])))
+    for far in sorted({args.far, *args.grid_far}):
+        apart = outlier.simulate(timed, prints, asks, replace(base, rule=outlier.GAP, far=far))
+        label = f"venues {far:.2f} apart, no model"
+        print(_outlier_line(f"{label}: pair", outlier.summarise(apart, ["far", "near"])))
+
+    print("\nsensitivity of the rule (profit with a 95% interval where five fights traded):")
+    for close in args.grid_close:
+        for far in args.grid_far:
+            if close >= far:
+                continue
+            grid = outlier.simulate(timed, prints, asks, replace(base, close=close, far=far))
+            one, pair = outlier.summarise(grid, ["far"]), outlier.summarise(grid, ["far", "near"])
+
+            def money(summary: dict[str, object]) -> str:
+                if summary["pnl_low"] is None:
+                    return f"${summary['pnl']:+,.0f}"
+                return (
+                    f"${summary['pnl']:+,.0f} ({summary['pnl_low']:+,.0f} to "
+                    f"{summary['pnl_high']:+,.0f})"
+                )
+
+            print(
+                f"  close {close:.2f}, far {far:.2f}: {one['signals']:3} signals, "
+                f"{one['traded']:3} filled; directional {money(one)}; pair {money(pair)}"
+            )
+    return 0
+
+
 def _corpus_urls(args: argparse.Namespace) -> int:
     """Print one watch URL per manifest row, for the user's own download step."""
     manifest = pl.read_csv(args.manifest)
@@ -735,6 +833,23 @@ def main(argv: list[str] | None = None) -> int:
     fight_eval.add_argument("--offset", type=int, default=30, help="seconds after the bell")
     fight_eval.add_argument("--window", type=float, default=15.0, help="averaging window, s")
     fight_eval.set_defaults(func=_eval_fight)
+
+    outlier_eval = eval_commands.add_parser(
+        "outlier",
+        help="paper trades where the model and one venue agree and the other is far away",
+    )
+    venue_arguments(outlier_eval)
+    outlier_eval.add_argument("--close", type=float, default=0.05, help="model to near venue")
+    outlier_eval.add_argument("--far", type=float, default=0.10, help="model to far venue")
+    outlier_eval.add_argument("--stake", type=float, default=100.0, help="dollars per leg")
+    outlier_eval.add_argument("--latency", type=float, default=2.0, help="seconds")
+    outlier_eval.add_argument("--fill-window", type=float, default=20.0, help="seconds")
+    outlier_eval.add_argument("--slippage", type=float, default=0.02, help="above price seen")
+    outlier_eval.add_argument("--max-age", type=float, default=60.0, help="newest trade, s")
+    outlier_eval.add_argument("--grid-close", type=float, nargs="+", default=[0.03, 0.05, 0.08])
+    outlier_eval.add_argument("--grid-far", type=float, nargs="+", default=[0.06, 0.10, 0.15])
+    outlier_eval.add_argument("--out", type=Path, default=Path("data/outlier/trades.csv"))
+    outlier_eval.set_defaults(func=_eval_outlier)
 
     corpus = groups.add_parser("corpus", help="video manifest (ids only, no footage)")
     corpus_commands = corpus.add_subparsers(dest="command", required=True)

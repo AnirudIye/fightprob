@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from fightprob.cli import main
 from fightprob.edge.domain import (
     SIMULATION_LABEL,
     Decision,
@@ -253,3 +254,17 @@ def test_report_labels_the_run_escapes_text_and_says_when_nothing_was_found() ->
     empty = render(run_experiment(synthetic_dataset("clean_market", 42), ExperimentConfig()))
     assert "No cost-adjusted candidates were found" in empty and "No simulated fills" in empty
     assert "<svg" not in empty  # an empty chart is not presented as a result
+
+
+def test_command_line_runs_a_preset_and_refuses_a_bad_configuration(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    arguments = ["edge", "run", "--preset", "cost_erased_edge", "--duration", "20", "--root"]
+    assert main([*arguments, str(tmp_path), "--set", "latency_ms=0"]) == 0
+    printed = capsys.readouterr().out
+    assert SIMULATION_LABEL in printed and "COST_ERASED_EDGE" in printed
+    reports = list((tmp_path / "runs").glob("*/report.html"))
+    assert len(reports) == 1 and (tmp_path / "datasets").is_dir()
+    assert main([*arguments, str(tmp_path), "--set", "max_quantity=-1"]) == 2
+    assert "INVALID_CONFIG" in capsys.readouterr().out
+    assert len(list((tmp_path / "runs").iterdir())) == 1  # nothing was created for it

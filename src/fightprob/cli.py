@@ -14,6 +14,7 @@ from fightprob.data.build import build_tables
 from fightprob.data.profiles import attach_profiles
 from fightprob.data.sources import fetch_raw
 from fightprob.data.ufc_live import DEFAULT_LAST_EVENT, LiveFeed, crawl
+from fightprob.edge.cli import add_commands as add_edge_commands
 from fightprob.eval.baselines import score, strike_leader
 from fightprob.eval.checkpoints import build_checkpoints
 from fightprob.eval.metrics import summarise
@@ -331,6 +332,8 @@ def main(argv: list[str] | None = None) -> int:
     bench.add_argument("--seconds", type=float, default=20.0, help="length of video to time")
     bench.add_argument("--detector", default="yolox_m_person")
     bench.set_defaults(func=_video_benchmark)
+
+    add_edge_commands(groups)
 
     args = parser.parse_args(argv)
     result: int = args.func(args)

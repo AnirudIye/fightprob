@@ -3,24 +3,38 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import os
 import platform
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from fightprob.edge.domain import SIMULATION_LABEL, ConfigError, ExperimentConfig
+from fightprob.edge.domain import SIMULATION_LABEL, ConfigError, ExperimentConfig, SourceType
 from fightprob.edge.experiment import (
     Dataset,
+    build_dataset,
     load_dataset,
     run_experiment,
     save_dataset,
     synthetic_dataset,
     write_artifacts,
 )
+from fightprob.edge.ingest import normalise
 from fightprob.edge.report import render
 from fightprob.edge.synthetic import PRESETS
+from fightprob.edge.venues import (
+    PROVENANCE,
+    fees_for,
+    kalshi_open_fights,
+    map_fights,
+    poll_books,
+    venue_config,
+)
+from fightprob.markets.kalshi import KalshiPublic
+from fightprob.markets.polymarket import PolymarketPublic
 
 DEFAULT_ROOT = Path("data/edge")
 BENCHMARK_REPORT = Path("benchmarks/edge_benchmark.md")
@@ -108,6 +122,63 @@ def _run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _snapshot(args: argparse.Namespace) -> int:
+    """Poll Kalshi and Polymarket order books for fights on both and save them as a dataset."""
+    kalshi, polymarket = KalshiPublic(), PolymarketPublic()
+    started = datetime.now(UTC)
+    records: list[dict[str, Any]] = []
+    polls = 0
+    try:
+        on_kalshi = kalshi_open_fights(kalshi)
+        on_polymarket = polymarket.fights(closed=False)
+        fights, left_out = map_fights(on_kalshi, on_polymarket, allow_fuzzy=args.allow_fuzzy)
+        print(
+            f"{len(on_kalshi)} open fights on Kalshi, {len(on_polymarket)} on Polymarket, "
+            f"{len(fights)} on both ({len(left_out)} left out as uncertain matches)"
+        )
+        for poll in range(args.polls):
+            if poll:
+                time.sleep(args.interval)
+            records.extend(poll_books(kalshi, polymarket, fights, poll))
+            polls += 1
+    except KeyboardInterrupt:
+        print(f"stopped after {polls} complete polls")
+    finally:
+        kalshi.close()
+        polymarket.close()
+    if not records:
+        print("no fight is listed on both venues right now; nothing saved")
+        return 1
+    dataset_id = f"venues-{started:%Y%m%dT%H%M%SZ}"
+    config = dataclasses.replace(venue_config(), venue_fees=fees_for(fights))
+    dataset = build_dataset(
+        normalise(records, dataset_id),
+        dataset_id=dataset_id,
+        name=f"Kalshi and Polymarket books, {polls} poll(s) from {started:%Y-%m-%d %H:%M} UTC",
+        source_type=SourceType.APPROVED_ADAPTER,
+        provenance=PROVENANCE
+        | {
+            "polled_from": started.isoformat(),
+            "polls": polls,
+            "interval_s": args.interval,
+            "mapping": [fight.mapping_row() for fight in fights],
+            "left_out": left_out,
+            "suggested_config": config.to_json(),
+        },
+        created_at=started,
+    )
+    folder = save_dataset(dataset, args.root / "datasets")
+    with (folder / "raw.jsonl").open("w", encoding="utf-8") as handle:  # as received
+        for record in records:
+            handle.write(json.dumps(record) + "\n")
+    print(
+        f"{dataset.row_count:,} quotes saved to {folder} ({dataset.rejected_count} rejected "
+        f"{dataset.rejected_counts or ''})"
+    )
+    print(f"replay it with: fightprob edge run --dataset {folder} --sensitivity")
+    return 0
+
+
 def _benchmark(args: argparse.Namespace) -> int:
     """Time generation, ingestion and replay at each size and write a short report."""
     rows = []
@@ -170,6 +241,17 @@ def add_commands(groups: Any) -> None:
     run.add_argument("--name")
     run.add_argument("--root", type=Path, default=DEFAULT_ROOT)
     run.set_defaults(func=_run)
+
+    snapshot = commands.add_parser(
+        "snapshot", help="record Kalshi and Polymarket order books (read-only) as a dataset"
+    )
+    snapshot.add_argument("--polls", type=int, default=1, help="how many times to read the books")
+    snapshot.add_argument("--interval", type=float, default=5.0, help="seconds between polls")
+    snapshot.add_argument(
+        "--allow-fuzzy", action="store_true", help="include fights matched by letter overlap"
+    )
+    snapshot.add_argument("--root", type=Path, default=DEFAULT_ROOT)
+    snapshot.set_defaults(func=_snapshot)
 
     bench = commands.add_parser("benchmark", help="time the engine on large synthetic data")
     bench.add_argument("--sizes", type=int, nargs="+", default=[10_000, 100_000])

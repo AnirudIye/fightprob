@@ -9,6 +9,28 @@ import polars as pl
 from fightprob.data.odds import attach_prior, load_odds
 from fightprob.data.ufc_live import link_to_fights, parse_live
 from fightprob.data.ufc_stats import load_fights, load_rounds
+from fightprob.markets.market_map import fights_frame
+from fightprob.markets.prior import link_kalshi, prefight_prices
+from fightprob.markets.tape import load_markets, load_trades
+
+WINNER_SERIES = "KXUFCFIGHT"
+
+
+def attach_kalshi_prior(
+    fights: pl.DataFrame, kalshi_dir: Path, out_dir: Path
+) -> tuple[pl.DataFrame, dict[str, object]]:
+    """Add `kalshi_prior_a` to the fights and write the fight-to-market link table."""
+    events = pl.read_parquet(kalshi_dir / "events" / f"{WINNER_SERIES}.parquet")
+    kalshi_fights = fights_frame(events, load_markets(kalshi_dir, WINNER_SERIES))
+    links = link_kalshi(fights, kalshi_fights)
+    prices = prefight_prices(links, fights, load_trades(kalshi_dir, WINNER_SERIES))
+    prices.write_parquet(out_dir / "kalshi_fights.parquet")
+    with_prior = fights.join(prices.select("fight_id", "kalshi_prior_a"), on="fight_id", how="left")
+    return with_prior, {
+        "kalshi_events": kalshi_fights.height,
+        "kalshi_events_linked": links.height,
+        "fights_with_kalshi_prior": prices["kalshi_prior_a"].is_not_null().sum(),
+    }
 
 
 def build_live_tables(live_dir: Path, fights: pl.DataFrame, out_dir: Path) -> dict[str, object]:
@@ -51,13 +73,23 @@ def build_live_tables(live_dir: Path, fights: pl.DataFrame, out_dir: Path) -> di
     }
 
 
-def build_tables(raw_dir: Path, out_dir: Path) -> dict[str, object]:
-    """Write fights.parquet, rounds.parquet and odds.parquet; return headline counts."""
+def build_tables(raw_dir: Path, out_dir: Path, kalshi_dir: Path | None = None) -> dict[str, object]:
+    """Write the processed tables and return headline counts.
+
+    `prior_a` is the vig-free sportsbook probability and `kalshi_prior_a` the pre-fight
+    Kalshi price; `prior` is the first of the two that exists.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
     odds = load_odds(raw_dir / "odds")
     fights = attach_prior(load_fights(raw_dir / "ufcstats"), odds)
+    kalshi_summary: dict[str, object] = {}
+    if kalshi_dir is not None and (kalshi_dir / "events" / f"{WINNER_SERIES}.parquet").exists():
+        fights, kalshi_summary = attach_kalshi_prior(fights, kalshi_dir, out_dir)
+    else:
+        fights = fights.with_columns(kalshi_prior_a=pl.lit(None, dtype=pl.Float64))
+    fights = fights.with_columns(prior=pl.coalesce("prior_a", "kalshi_prior_a"))
     rounds = load_rounds(raw_dir / "ufcstats", fights)
 
-    out_dir.mkdir(parents=True, exist_ok=True)
     fights.write_parquet(out_dir / "fights.parquet")
     rounds.write_parquet(out_dir / "rounds.parquet")
     odds.write_parquet(out_dir / "odds.parquet")
@@ -84,5 +116,7 @@ def build_tables(raw_dir: Path, out_dir: Path) -> dict[str, object]:
         "usable_fights_with_odds": usable["prior_a"].is_not_null().sum(),
         "odds_era_usable_fights": odds_era.height,
         "odds_era_with_odds": odds_era["prior_a"].is_not_null().sum(),
+        **kalshi_summary,
+        "usable_fights_with_any_prior": usable["prior"].is_not_null().sum(),
         **live_summary,
     }

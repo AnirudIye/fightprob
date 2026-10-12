@@ -41,8 +41,8 @@ def _data_crawl_live(args: argparse.Namespace) -> int:
 
 
 def _data_build(args: argparse.Namespace) -> int:
-    for name, value in build_tables(args.raw, args.out).items():
-        print(f"{name:28} {value}")
+    for name, value in build_tables(args.raw, args.out, args.kalshi).items():
+        print(f"{name:32} {value}")
     return 0
 
 
@@ -132,6 +132,7 @@ def main(argv: list[str] | None = None) -> int:
     build = data_commands.add_parser("build", help="build the processed tables")
     build.add_argument("--raw", type=Path, default=DEFAULT_RAW_DIR)
     build.add_argument("--out", type=Path, default=DEFAULT_PROCESSED_DIR)
+    build.add_argument("--kalshi", type=Path, default=DEFAULT_KALSHI_DIR)
     build.set_defaults(func=_data_build)
 
     args = parser.parse_args(argv)

@@ -11,30 +11,41 @@ This is a research project. It places no orders and holds no real money.
 
 ## Status
 
-Week 1 of 8 (data and market backfill) is complete except for the video speed test,
-which needs one downloaded fight. A first stats-only model is in place as the starting
-point for weeks 2 and 3.
+Weeks 1 to 3 of 8: data, market backfill and the stats-only winner model are in place.
+Video work has not started; it is gated on a speed test that needs one downloaded fight.
 
 ## Results so far
 
-Share of correct winner picks at each round break, among fights still in progress.
-The model is a logistic regression on the pre-fight market probability and cumulative
-stat differentials, trained on 4,078 fights before 7 October 2023 and tested on the
-1,000 most recent fights with a pre-fight price. No video is involved yet.
+Share of correct winner picks at each round break, among fights still in progress. No
+video is involved yet. The model stacks three predictors: a simulator (finish risk for
+each remaining round, plus a decision probability from estimated scorecards), a boosted
+classifier on the state of the fight, and a logistic regression. Everything is fitted on
+fights before 7 October 2023 and tested on the 1,000 most recent fights that have a
+pre-fight price.
 
 | After round | Test fights | Model | Pre-fight favourite | Stat-sheet leader |
 |---|---|---|---|---|
-| 1 | 1,000 | 71.6% | 68.6% | 66.9% |
-| 2 | 790 | 78.6% | 68.9% | 72.7% |
-| 3 (five-round fights) | 80 | 75.0% | 60.0% | 78.1% |
+| 1 | 1,000 | 71.3% | 68.6% | 66.9% |
+| 2 | 790 | 79.9% | 68.9% | 72.7% |
+| 3 (five-round fights) | 80 | 83.8% | 60.0% | 78.1% |
 | 4 (five-round fights) | 71 | 84.5% | 60.6% | 83.1% |
 
-After rounds 1 and 2 the model beats both baselines with a 95% bootstrap interval that
-excludes zero. After rounds 3 and 4 the samples are too small to separate it from the
-stat-sheet leader, who is ahead after round 3. The stat-sheet leader is whoever has
-landed more significant strikes so far.
+Across all 1,941 test checkpoints the model picks 75.8% correctly, against 68.1% for the
+favourite and 70.4% for the stat-sheet leader; both gaps have a 95% bootstrap interval,
+clustered by fight, that excludes zero. Two caveats: after round 1 the lead over the
+favourite alone (+2.6 points) is not conclusive, and after rounds 3 and 4 the samples
+are too small to separate the model from the stat-sheet leader.
 
-Reproduce with `uv run fightprob eval model` and `uv run fightprob eval baselines`.
+The scorecard model on its own agrees with the majority of the three judges on 85.8% of
+held-out rounds, against 77.4% for the stat-sheet leader.
+
+Tried and dropped, because they did not help on the validation period: fighter history
+profiles and position-time statistics (`--profiles` and `--positions` reproduce this).
+On the hold-out that variant scores about one point higher after round 1, which is
+within noise; the choice was made on validation and is not revisited on the test set.
+
+The stat-sheet leader is whoever has landed more significant strikes so far. Reproduce
+with `uv run fightprob eval model` and `uv run fightprob eval baselines`.
 
 ## Setup
 
@@ -52,7 +63,7 @@ uv run fightprob kalshi backfill       # public trade tape for UFC winner market
 uv run fightprob kalshi verify         # tape volume against published volume
 uv run fightprob data build            # processed tables under data/processed/
 uv run fightprob eval baselines        # accuracy of the baselines per checkpoint
-uv run fightprob eval model            # first model against the baselines, held-out fights
+uv run fightprob eval model            # walk-forward test of the winner model
 uv run fightprob corpus list           # list full-fight uploads (ids and titles only)
 uv run fightprob corpus build          # match uploads to fights, write corpus/manifest.csv
 uv run fightprob video fetch-models    # pinned pose and person-detector weights

@@ -21,11 +21,12 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
+from fightprob.data.names import char_dice
 from fightprob.edge.domain import ExperimentConfig, FeeKind, FeeSchedule, FillPolicy
 from fightprob.markets.books import Level, kalshi_buy_ladder, polymarket_buy_ladders
 from fightprob.markets.kalshi import KalshiPublic
 from fightprob.markets.market_map import parse_event_ticker
-from fightprob.markets.matching import match_fights, same_fighter
+from fightprob.markets.matching import match_fights
 from fightprob.markets.polymarket import PolymarketFight, PolymarketPublic
 from fightprob.markets.units import COUNT_SCALE, PRICE_SCALE
 
@@ -177,15 +178,27 @@ def map_fights(
                  "reason": "matched by letter overlap only; pass --allow-fuzzy to include"}
             )  # fmt: skip
             continue
+        # Which Polymarket outcome is fighter A? Score both whole assignments; judging one
+        # name alone can pick the wrong fighter when the two share a family name.
+        straight = char_dice(poly.fighter_a, listed.fighter_a) + char_dice(
+            poly.fighter_b, listed.fighter_b
+        )
+        crossed = char_dice(poly.fighter_a, listed.fighter_b) + char_dice(
+            poly.fighter_b, listed.fighter_a
+        )
+        if straight == crossed:
+            skipped.append(
+                {"kalshi_event": listed.event_ticker, "polymarket_slug": slug, "match": how,
+                 "reason": "cannot tell which Polymarket outcome is which fighter"}
+            )  # fmt: skip
+            continue
         mapped.append(
             MappedFight(
                 instrument_id=f"{listed.event_ticker}:{listed.fighter_a} wins",
                 kalshi=listed,
                 polymarket=poly,
                 match=how,
-                polymarket_a_is_first=same_fighter(
-                    poly.fighter_a, listed.fighter_a, listed.fighter_b
-                ),
+                polymarket_a_is_first=straight > crossed,
             )
         )
     return mapped, skipped

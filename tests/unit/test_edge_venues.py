@@ -206,3 +206,20 @@ def test_books_become_quotes_and_a_cross_venue_gap_is_simulated_with_venue_fees(
         (POLYMARKET, Side.SELL, Decimal("0.52")),
     }
     assert result.net_pnl == Decimal("0.2952") and result.max_residual == 0
+
+
+def test_fighters_sharing_a_family_name_are_oriented_by_both_names() -> None:
+    kalshi, polymarket = _clients()
+    (listed,) = kalshi_open_fights(kalshi)
+    (poly,) = polymarket.fights(closed=False)
+    silvas = dataclasses.replace(listed, fighter_a="Anderson Silva", fighter_b="Claudio Silva")
+    same_order = dataclasses.replace(poly, fighter_a="A. Silva", fighter_b="C. Silva")
+    (fight,), _ = map_fights([silvas], [same_order])
+    assert fight.match == "last_name" and fight.polymarket_a_is_first is True
+    swapped = dataclasses.replace(poly, fighter_a="C. Silva", fighter_b="A. Silva")
+    (fight,), _ = map_fights([silvas], [swapped])
+    assert fight.polymarket_a_is_first is False
+    # When the names cannot separate the two outcomes, the fight is left out, not guessed.
+    twins = dataclasses.replace(poly, fighter_a="Silva", fighter_b="Silva")
+    mapped, left_out = map_fights([silvas], [twins])
+    assert mapped == [] and "which fighter" in left_out[0]["reason"]

@@ -22,6 +22,16 @@
 - Order-book history cannot be downloaded from either venue. Real datasets exist only
   for the periods someone ran the recorder.
 
+- A source's own key is taken as a record's identity across the whole dataset. Two venues
+  that reuse the same key would have the second record dropped as a duplicate. Neither
+  built-in source does this; a new adapter must make its keys unique.
+- Synthetic labels name one venue pair. With three or more venues the same injected
+  discrepancy is also visible through the other venues and is scored as a false alarm.
+- `false_positive_rate` is flagged-outside-truth over all flagged observations, as the
+  plan defines it. That is one minus precision, not a rate over all negatives.
+- A dataset's checksum covers the `OUT_OF_ORDER` flags and the dataset id, so the same
+  records delivered in another order hash differently although they replay identically.
+
 ## Kalshi and Polymarket specifically
 
 - **A cross-venue pair is not riskless.** Both venues settle a draw or no contest at 50

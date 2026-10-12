@@ -42,6 +42,21 @@ def kalshi_prints(links: pl.DataFrame, trades: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def polymarket_prints(links: pl.DataFrame, trades: pl.DataFrame) -> pl.DataFrame:
+    """Polymarket trades as prints on fighter A: `fight_id`, `ts`, `price_a_e4`, `size_e2`.
+
+    `links` has `fight_id`, `slug` and `first_is_a` (whether the market's first outcome
+    is fighter A). A trade in the other outcome at price p is a trade on A at 1 - p.
+    """
+    on_a = (pl.col("outcome_index") == 0) == pl.col("first_is_a")
+    price_a = (
+        pl.when(on_a).then(pl.col("price_e4")).otherwise(PRICE_SCALE - pl.col("price_e4"))
+    ).cast(pl.Int64)
+    return trades.join(links.select("fight_id", "slug", "first_is_a"), on="slug").select(
+        "fight_id", "ts", price_a_e4=price_a, size_e2="size_e2"
+    )
+
+
 def price_from_prints(
     prints: pl.DataFrame,
     moments: pl.DataFrame,

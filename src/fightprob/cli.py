@@ -22,8 +22,10 @@ from fightprob.edge.cli import add_commands as add_edge_commands
 from fightprob.eval.baselines import score, strike_leader
 from fightprob.eval.checkpoints import build_checkpoints
 from fightprob.eval.market import (
+    anchored,
     attach_market_prices,
     blend,
+    fit_anchor,
     market_column,
 )
 from fightprob.eval.metrics import accuracy, bootstrap_gap, correct, log_loss, summarise, surprise
@@ -278,6 +280,29 @@ def _eval_market(args: argparse.Namespace) -> int:
         print(f"  {label:12} {gap('p_stack', column)}")
     print(f"blend minus market{max(args.offsets):+d}s (equal-weight log-odds, nothing fitted):")
     print(f"  {'':12} {gap('p_blend', latest)}")
+
+    if args.anchor_from is not None:
+        at_bell = market_column(0) if 0 in args.offsets else latest
+        pair = [at_bell, "p_stack"]
+        earlier = priced.filter(pl.col("event_date") < args.anchor_from)
+        later = priced.filter(pl.col("event_date") >= args.anchor_from)
+        weights = fit_anchor(earlier, pair)
+        later = later.with_columns(p_anchored=anchored(pair, weights.tolist()))
+        print(
+            f"\nmarket-anchored model: weights {weights[0]:.2f} on the Kalshi price "
+            f"({at_bell}) and {weights[1]:.2f} on the model, fitted on {earlier.height} "
+            f"checkpoints before {args.anchor_from!s}; scored on {later.height} checkpoints "
+            f"of {later['fight_id'].n_unique()} later fights:"
+        )
+        for label, column in (
+            ("anchored", "p_anchored"),
+            ("Kalshi", at_bell),
+            ("model", "p_stack"),
+        ):
+            scores = later.select(accuracy=accuracy(column), loss=log_loss(column)).row(0)
+            print(f"  {label:10} accuracy {scores[0]:.1%}, log-loss {scores[1]:.3f}")
+        print(f"  anchored minus model:  {_gap_text(later, 'p_anchored', 'p_stack')}")
+        print(f"  anchored minus Kalshi: {_gap_text(later, 'p_anchored', at_bell)}")
     return 0
 
 
@@ -501,6 +526,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     market_eval.add_argument("--window", type=float, default=15.0, help="averaging window, s")
     market_eval.add_argument("--refit-months", type=int, help=refit_help)
+    market_eval.add_argument(
+        "--anchor-from",
+        type=date.fromisoformat,
+        help="also fit a combination of price and model before this date and score it after",
+    )
     market_eval.set_defaults(func=_eval_market)
 
     corpus = groups.add_parser("corpus", help="video manifest (ids only, no footage)")

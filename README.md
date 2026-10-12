@@ -11,8 +11,10 @@ This is a research project. It places no orders and holds no real money.
 
 ## Status
 
-Weeks 1 to 3 of 8: data, market backfill and the stats-only winner model are in place.
-Video work has not started; it is gated on a speed test that needs one downloaded fight.
+Data, market backfill and the stats-only winner model are in place, and the model has
+been measured against the live Kalshi price. Video work has not started; its speed test
+passed (one 28-minute fight processes in 14 to 18 minutes with the small detector). A
+cross-venue research engine compares Kalshi and Polymarket quotes in simulation.
 
 ## Results so far
 
@@ -47,6 +49,36 @@ within noise; the choice was made on validation and is not revisited on the test
 The stat-sheet leader is whoever has landed more significant strikes so far. Reproduce
 with `uv run fightprob eval model` and `uv run fightprob eval baselines`.
 
+### Against the live market
+
+The hard baseline is the Kalshi price at the same moment. UFC's live feed logs the
+wall-clock time of every round start and end, and on finishes the Kalshi tape reacts
+within about a second of that log, so each round break can be timed exactly. The market
+price is the volume-weighted trade price over the 15 seconds ending at the stated
+offset from the bell. Test set: the 821 round breaks of 426 test fights that have a
+Kalshi market (May 2025 onwards).
+
+| | Correct picks | Log-loss |
+|---|---|---|
+| Model (round statistics only) | 75.0% | 0.506 |
+| Kalshi, 60 s before the bell | 76.2% | 0.487 |
+| Kalshi, at the bell | 79.4% | 0.459 |
+| Kalshi, 60 s after the bell | 78.9% | 0.456 |
+| Equal blend of model and Kalshi (+60 s) | 77.8% | 0.463 |
+| Pre-fight favourite | 67.3% | 0.624 |
+| Stat-sheet leader | 70.3% | |
+
+**The market is better than the model.** At the bell the model trails by 4.3 points
+(95% interval 1.2 to 7.4, resampling fights) and by 0.047 in log-loss (0.014 to 0.079).
+The model with the whole round's statistics is about level with the price from a minute
+before the round ended (1.2 points behind, interval -4.4 to +2.1). Averaging the model
+with the price does not improve on the price (log-loss +0.007, interval -0.011 to
++0.024), so round statistics add nothing detectable to what the market already knows.
+That is the gap the video work has to close. Two caveats: the model uses the final
+official statistics, which may differ slightly from what was available live, and the
+samples after rounds 3 and 4 are 36 and 33 fights. Reproduce with
+`uv run fightprob eval market`.
+
 ## Setup
 
 ```bash
@@ -64,6 +96,7 @@ uv run fightprob kalshi verify         # tape volume against published volume
 uv run fightprob data build            # processed tables under data/processed/
 uv run fightprob eval baselines        # accuracy of the baselines per checkpoint
 uv run fightprob eval model            # walk-forward test of the winner model
+uv run fightprob eval market           # the model against the live Kalshi price
 uv run fightprob corpus list           # list full-fight uploads (ids and titles only)
 uv run fightprob corpus build          # match uploads to fights, write corpus/manifest.csv
 uv run fightprob video fetch-models    # pinned pose and person-detector weights
@@ -75,7 +108,7 @@ uv run fightprob video benchmark FILE  # how long one fight takes to process
 | Source | What it provides | Access |
 |---|---|---|
 | ufcstats.com via [Greco1899/scrape_ufc_stats](https://github.com/Greco1899/scrape_ufc_stats) | Results and round-by-round statistics, 1994 onwards | Pinned commit and SHA-256 |
-| UFC live-stats feed | Each judge's score per round, position-time statistics | Crawled, gzipped locally |
+| UFC live-stats feed | Each judge's score per round, position-time statistics, wall-clock round times | Crawled, gzipped locally |
 | [shortlikeafox/ultimate_ufc_dataset](https://github.com/shortlikeafox/ultimate_ufc_dataset) | Closing sportsbook odds, 2010 to March 2026 | Pinned commit and SHA-256 |
 | [komaksym/UFC-DataLab](https://github.com/komaksym/UFC-DataLab) | Judges' total scores, 2020 to 2024 | Pinned commit and SHA-256 |
 | Kalshi public API | Every trade in UFC winner markets since May 2025 | No account needed |

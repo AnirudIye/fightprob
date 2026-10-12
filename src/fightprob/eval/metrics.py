@@ -2,19 +2,31 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
+import numpy as np
 import polars as pl
+
+
+def correct(probability: str) -> pl.Expr:
+    """1 for a correct pick and 0 for a wrong one; exactly 0.5 counts as half a pick."""
+    p = pl.col(probability)
+    return pl.when(p == 0.5).then(0.5).otherwise(((p > 0.5) == pl.col("a_won")).cast(pl.Float64))
+
+
+def surprise(probability: str) -> pl.Expr:
+    """Negative log-likelihood of the result under one prediction."""
+    p = pl.col(probability).clip(1e-6, 1 - 1e-6)
+    return -pl.when(pl.col("a_won")).then(p.log()).otherwise((1 - p).log())
 
 
 def accuracy(probability: str) -> pl.Expr:
     """Share of correct picks; a probability of exactly 0.5 counts as half a pick."""
-    p = pl.col(probability)
-    correct = (p > 0.5) == pl.col("a_won")
-    return pl.when(p == 0.5).then(0.5).otherwise(correct.cast(pl.Float64)).mean()
+    return correct(probability).mean()
 
 
 def log_loss(probability: str) -> pl.Expr:
-    p = pl.col(probability).clip(1e-6, 1 - 1e-6)
-    return -pl.when(pl.col("a_won")).then(p.log()).otherwise((1 - p).log()).mean()
+    return surprise(probability).mean()
 
 
 def summarise(
@@ -26,3 +38,28 @@ def summarise(
         aggregations[f"{label}_acc"] = accuracy(column)
         aggregations[f"{label}_logloss"] = log_loss(column)
     return scored.group_by(by).agg(**aggregations).sort(by)
+
+
+def bootstrap_gap(
+    scored: pl.DataFrame,
+    first: str,
+    second: str,
+    metric: Callable[[str], pl.Expr],
+    *,
+    draws: int = 2000,
+    seed: int = 0,
+) -> tuple[float, float, float]:
+    """Mean of `metric(first) - metric(second)` over checkpoints, with a 95% interval.
+
+    `metric` scores one row (`correct` or `surprise`). Whole fights are resampled, since
+    the checkpoints of one fight are not independent.
+    """
+    per_fight = scored.group_by("fight_id", maintain_order=True).agg(
+        gap=(metric(first) - metric(second)).sum(), rows=pl.len()
+    )
+    gap = per_fight["gap"].to_numpy()
+    rows = per_fight["rows"].to_numpy()
+    picks = np.random.default_rng(seed).integers(0, len(gap), size=(draws, len(gap)))
+    resampled = gap[picks].sum(axis=1) / rows[picks].sum(axis=1)
+    low, high = np.quantile(resampled, [0.025, 0.975])
+    return float(gap.sum() / rows.sum()), float(low), float(high)

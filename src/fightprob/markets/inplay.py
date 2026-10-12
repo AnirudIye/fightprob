@@ -1,0 +1,95 @@
+"""The Kalshi price of a fight at a given moment, read from the trade tape."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+import polars as pl
+
+from fightprob.markets.units import PRICE_SCALE
+
+# Trades print at the bid or at the ask, and a fight has two markets, so single prints a
+# few seconds apart can differ by several cents. A short window averages that out.
+WINDOW = timedelta(seconds=15)
+MAX_STALENESS = timedelta(minutes=5)
+
+
+def price_at(
+    links: pl.DataFrame,
+    trades: pl.DataFrame,
+    moments: pl.DataFrame,
+    *,
+    window: timedelta = WINDOW,
+    max_staleness: timedelta = MAX_STALENESS,
+) -> pl.DataFrame:
+    """Market probability that fighter A wins at each row of `moments` (`fight_id`, `ts`).
+
+    `p_market` is the volume-weighted average, over both of the fight's markets, of the
+    trades in the `window` ending at `ts`; `market_trades` counts them. A quiet market
+    falls back to its last trade, unless that is older than `max_staleness`, in which
+    case there is no price. No trade after `ts` is ever read.
+    """
+    sides = pl.concat(
+        [
+            links.select("fight_id", ticker="ticker_a", flip=pl.lit(False)),
+            links.select("fight_id", ticker="ticker_b", flip=pl.lit(True)),
+        ]
+    )
+    # A trade in fighter B's market at price p is a trade on fighter A at 1 - p.
+    price_a = (
+        pl.when(pl.col("flip"))
+        .then(PRICE_SCALE - pl.col("yes_price_e4"))
+        .otherwise(pl.col("yes_price_e4"))
+        .cast(pl.Int64)
+    )
+    # One row per instant, so that trades sharing a timestamp are taken together.
+    tape = (
+        trades.join(sides, on="ticker")
+        .group_by("fight_id", "created_ts")
+        .agg(
+            last_count=pl.col("count_e2").sum(),
+            last_value=(price_a * pl.col("count_e2")).sum(),
+            trades=pl.len().cast(pl.Int64),
+        )
+        .sort("created_ts")
+        .with_columns(
+            cum_count=pl.col("last_count").cum_sum().over("fight_id"),
+            cum_value=pl.col("last_value").cum_sum().over("fight_id"),
+            cum_trades=pl.col("trades").cum_sum().over("fight_id"),
+        )
+        .drop("trades")
+    )
+    opening = tape.select(
+        "fight_id",
+        "created_ts",
+        from_count="cum_count",
+        from_value="cum_value",
+        from_trades="cum_trades",
+    )
+    indexed = moments.with_row_index("_row")
+    at_moment = indexed.sort("ts").join_asof(
+        tape, left_on="ts", right_on="created_ts", by="fight_id", check_sortedness=False
+    )
+    before_window = (
+        indexed.select("_row", "fight_id", _from=pl.col("ts") - window)
+        .sort("_from")
+        .join_asof(
+            opening, left_on="_from", right_on="created_ts", by="fight_id", check_sortedness=False
+        )
+        .select("_row", "from_count", "from_value", "from_trades")
+    )
+    count = pl.col("cum_count") - pl.col("from_count").fill_null(0)
+    value = pl.col("cum_value") - pl.col("from_value").fill_null(0)
+    fresh = (pl.col("ts") - pl.col("created_ts")) <= max_staleness
+    return (
+        at_moment.join(before_window, on="_row")
+        .with_columns(
+            p_market=pl.when(count > 0)
+            .then(value / count / PRICE_SCALE)
+            .when(fresh)
+            .then(pl.col("last_value") / pl.col("last_count") / PRICE_SCALE),
+            market_trades=(pl.col("cum_trades") - pl.col("from_trades").fill_null(0)).fill_null(0),
+        )
+        .sort("_row")
+        .select(*moments.columns, "p_market", "market_trades")
+    )

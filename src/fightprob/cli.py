@@ -3,21 +3,24 @@
 from __future__ import annotations
 
 import argparse
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
+import numpy as np
 import polars as pl
+from numpy.typing import NDArray
 
 from fightprob.corpus.listing import save_listings
 from fightprob.corpus.manifest import match_listings, read_listings, select_corpus
-from fightprob.data.build import build_tables
+from fightprob.data.build import WINNER_SERIES, build_tables
 from fightprob.data.profiles import attach_profiles
 from fightprob.data.sources import fetch_raw
 from fightprob.data.ufc_live import DEFAULT_LAST_EVENT, LiveFeed, crawl
 from fightprob.edge.cli import add_commands as add_edge_commands
 from fightprob.eval.baselines import score, strike_leader
 from fightprob.eval.checkpoints import build_checkpoints
-from fightprob.eval.metrics import summarise
+from fightprob.eval.market import attach_market_prices, blend, market_column
+from fightprob.eval.metrics import accuracy, bootstrap_gap, correct, log_loss, summarise, surprise
 from fightprob.markets.kalshi import KalshiPublic
 from fightprob.markets.tape import backfill_series, load_markets, load_trades, reconcile_volume
 from fightprob.markets.units import COUNT_SCALE
@@ -88,25 +91,54 @@ def _eval_baselines(args: argparse.Namespace) -> int:
     return 0
 
 
-def _eval_model(args: argparse.Namespace) -> int:
-    """Walk-forward test of the stats-only winner model on the most recent fights."""
-    fights = pl.read_parquet(args.processed / "fights.parquet")
-    rounds = pl.read_parquet(args.processed / "rounds.parquet")
-    judge_rounds = pl.read_parquet(args.processed / "judge_rounds.parquet")
-    positions = None
-    if args.profiles:
+def _score_holdout(
+    processed: Path,
+    holdout_fights: int,
+    stack_start: date,
+    *,
+    profiles: bool = False,
+    positions: bool = False,
+) -> tuple[pl.DataFrame, pl.DataFrame, NDArray[np.float64], date, int]:
+    """Walk-forward predictions with the baselines attached.
+
+    Returns (validation, hold-out, stack weights, hold-out start, hold-out fights).
+    """
+    fights = pl.read_parquet(processed / "fights.parquet")
+    rounds = pl.read_parquet(processed / "rounds.parquet")
+    judge_rounds = pl.read_parquet(processed / "judge_rounds.parquet")
+    position_rounds = None
+    if profiles:
         fights = attach_profiles(fights, rounds)
-    if args.positions:
-        positions = pl.read_parquet(args.processed / "position_rounds.parquet")
+    if positions:
+        position_rounds = pl.read_parquet(processed / "position_rounds.parquet")
 
     priced = build_checkpoints(fights, rounds).filter(pl.col("prior").is_not_null())
-    recent = priced.select("fight_id", "event_date").unique().sort("event_date").tail(args.holdout)
+    recent = (
+        priced.select("fight_id", "event_date").unique().sort("event_date").tail(holdout_fights)
+    )
     holdout_start = recent.select(pl.col("event_date").min()).item()
     validation, holdout, weights = walk_forward(
-        fights, rounds, judge_rounds, args.stack_start, holdout_start, positions
+        fights, rounds, judge_rounds, stack_start, holdout_start, position_rounds
     )
     extra = {"p_favourite": pl.col("prior"), "p_strike_leader": strike_leader()}
-    validation, holdout = validation.with_columns(**extra), holdout.with_columns(**extra)
+    return (
+        validation.with_columns(**extra),
+        holdout.with_columns(**extra),
+        weights,
+        holdout_start,
+        recent.height,
+    )
+
+
+def _eval_model(args: argparse.Namespace) -> int:
+    """Walk-forward test of the stats-only winner model on the most recent fights."""
+    validation, holdout, weights, holdout_start, holdout_fights = _score_holdout(
+        args.processed,
+        args.holdout,
+        args.stack_start,
+        profiles=args.profiles,
+        positions=args.positions,
+    )
     holdout.write_parquet(args.processed / "holdout_scored.parquet")
 
     base = {"simulator": "p_sim", "direct": "p_direct", "logistic": "p_logistic"}
@@ -122,7 +154,7 @@ def _eval_model(args: argparse.Namespace) -> int:
             )
         )
         print(
-            f"\nhold-out: the {recent.height} most recent fights (from {holdout_start!s}), "
+            f"\nhold-out: the {holdout_fights} most recent fights (from {holdout_start!s}), "
             f"stack weights {dict(zip(BASE_COLUMNS, weights.round(2).tolist(), strict=True))}"
         )
         summary = summarise(holdout, {"stack": "p_stack"} | base | baselines)
@@ -130,6 +162,65 @@ def _eval_model(args: argparse.Namespace) -> int:
         print(
             summary.select("after_round", pl.col("^.*_logloss$").exclude("strike_leader_logloss"))
         )
+    return 0
+
+
+def _eval_market(args: argparse.Namespace) -> int:
+    """The winner model against the live Kalshi price at round breaks of the hold-out."""
+    _, holdout, _, holdout_start, _ = _score_holdout(args.processed, args.holdout, args.stack_start)
+    timed = attach_market_prices(
+        holdout,
+        pl.read_parquet(args.processed / "round_times.parquet"),
+        pl.read_parquet(args.processed / "kalshi_fights.parquet"),
+        load_trades(args.kalshi, WINNER_SERIES),
+        args.offsets,
+        window=timedelta(seconds=args.window),
+    )
+    market = {f"market{offset:+d}s": market_column(offset) for offset in args.offsets}
+    latest = market_column(max(args.offsets))
+    priced = timed.drop_nulls(list(market.values())).with_columns(p_blend=blend("p_stack", latest))
+    print(
+        f"hold-out from {holdout_start!s}: {timed.height} checkpoints of "
+        f"{timed['fight_id'].n_unique()} fights have a Kalshi market and a logged bell; "
+        f"{priced.height} have a price at every offset"
+    )
+    print(
+        f"market: volume-weighted Kalshi price over the {args.window:g} s ending at the given "
+        "offset from the end-of-round bell"
+    )
+    columns = (
+        {"stack": "p_stack"}
+        | market
+        | {"blend": "p_blend", "favourite": "p_favourite", "strike_leader": "p_strike_leader"}
+    )
+    summary = summarise(priced, columns)
+    overall = priced.select(
+        fights=pl.len(),
+        **{f"{label}_acc": accuracy(column) for label, column in columns.items()},
+        **{f"{label}_logloss": log_loss(column) for label, column in columns.items()},
+    )
+    with pl.Config(tbl_cols=14, float_precision=3, tbl_width_chars=200):
+        print(summary.select("after_round", "fights", pl.col("^.*_acc$")))
+        print(
+            summary.select("after_round", pl.col("^.*_logloss$").exclude("strike_leader_logloss"))
+        )
+        print("\nall checkpoints:")
+        print(overall.select("fights", pl.col("^.*_acc$")))
+        print(overall.select(pl.col("^.*_logloss$").exclude("strike_leader_logloss")))
+
+    def gap(first: str, second: str) -> str:
+        picks = bootstrap_gap(priced, first, second, correct)
+        loss = bootstrap_gap(priced, first, second, surprise)
+        return (
+            f"accuracy {picks[0] * 100:+.1f} points ({picks[1] * 100:+.1f} to "
+            f"{picks[2] * 100:+.1f}), log-loss {loss[0]:+.3f} ({loss[1]:+.3f} to {loss[2]:+.3f})"
+        )
+
+    print("\nstack minus market, 95% intervals from resampling fights:")
+    for label, column in market.items():
+        print(f"  {label:12} {gap('p_stack', column)}")
+    print(f"blend minus market{max(args.offsets):+d}s (equal-weight log-odds, nothing fitted):")
+    print(f"  {'':12} {gap('p_blend', latest)}")
     return 0
 
 
@@ -297,6 +388,23 @@ def main(argv: list[str] | None = None) -> int:
     model_eval.add_argument("--profiles", action="store_true", help="add fighter profiles")
     model_eval.add_argument("--positions", action="store_true", help="add position-time stats")
     model_eval.set_defaults(func=_eval_model)
+
+    market_eval = eval_commands.add_parser(
+        "market", help="the winner model against the live Kalshi price at round breaks"
+    )
+    market_eval.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED_DIR)
+    market_eval.add_argument("--kalshi", type=Path, default=DEFAULT_KALSHI_DIR)
+    market_eval.add_argument("--holdout", type=int, default=1000, help="most recent N fights")
+    market_eval.add_argument("--stack-start", type=date.fromisoformat, default=date(2021, 1, 1))
+    market_eval.add_argument(
+        "--offsets",
+        type=int,
+        nargs="+",
+        default=[-60, 0, 30, 60],
+        help="seconds from the end-of-round bell at which the price is read",
+    )
+    market_eval.add_argument("--window", type=float, default=15.0, help="averaging window, s")
+    market_eval.set_defaults(func=_eval_market)
 
     corpus = groups.add_parser("corpus", help="video manifest (ids only, no footage)")
     corpus_commands = corpus.add_subparsers(dest="command", required=True)

@@ -110,3 +110,45 @@ uv audit --locked
 
 These checks establish provenance and integrity. They are not a line-by-line code
 review, and compiled extensions cannot be read at all.
+
+## Cross-venue research engine
+
+`fightprob.edge` looks for moments when the same outcome is priced differently on two
+venues, and tests whether the difference survives fees, delay and limited size. It is a
+simulator: it reads public market data and cannot place an order.
+
+- **Detector.** Buys at one venue's ask and sells at the other's bid, both directions,
+  and explains every comparison: the quotes used, each cost line, and the reason it was
+  or was not a candidate (stale quote, time skew, crossed book, missing size, costs).
+- **Simulator.** Replays quotes in event time. A candidate becomes a two-leg order that
+  arrives after a delay and fills against what each venue displays then, never a later
+  quote. Legs fill independently, so a shortfall leaves a residual position that is
+  tracked and marked.
+- **Synthetic presets.** Nine seeded scenarios with known answers (a real discrepancy,
+  a stale-quote trap, a time-skew trap, thin depth, costs erasing the edge, a partial
+  fill, a corrupt book, out-of-order delivery, and a clean market).
+- **Real venues.** `edge snapshot` records Kalshi and Polymarket order books for fights
+  listed on both. On 12 October 2026, across 13 fights and three polls, no gap survived
+  fees: the best was one cent before fees and two cents short after them.
+- **Evidence.** Each run writes a JSON summary, CSV candidate and fill reports and a
+  self-contained HTML report, with checksums, the dataset's SHA-256, the resolved
+  configuration and the code version.
+- **API and dashboard.** `edge serve` starts a local REST API (documented at `/docs`)
+  and a dashboard: load a preset, configure and launch a run, watch its status, filter
+  candidates and open each one's calculation, and export the results. Runs are stored
+  in SQLite and move through `QUEUED`, `RUNNING`, `COMPLETED` or `FAILED`.
+
+A cross-venue pair is not riskless: the two venues settle a cancelled fight
+differently. See `documentation/edge/` for the method, the data dictionary, the known
+limitations and the decisions taken, and `benchmarks/edge_benchmark.md` for timings.
+
+```bash
+uv run fightprob edge run --preset brief_discrepancy --sensitivity --holdout
+uv run fightprob edge snapshot --polls 60 --interval 5   # record both venues' books
+uv run fightprob edge run --dataset data/edge/datasets/NAME --sensitivity
+uv run fightprob edge benchmark        # engine timing at 10k and 100k quotes
+uv run fightprob edge serve            # local API and dashboard at http://127.0.0.1:8000
+```
+
+Market data for the engine comes from the Kalshi and Polymarket public APIs (live order
+books, no account needed). Nothing recorded from them is stored in this repository.

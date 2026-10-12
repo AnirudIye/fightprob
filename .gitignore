@@ -19,3 +19,6 @@ __pycache__/
 dist/
 
 .DS_Store
+
+# Local tool configuration
+.claude/

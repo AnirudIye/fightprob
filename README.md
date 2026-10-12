@@ -12,9 +12,11 @@ This is a research project. It places no orders and holds no real money.
 ## Status
 
 Data, market backfill and the stats-only winner model are in place, and the model has
-been measured against the live Kalshi price. Video work has not started; its speed test
-passed (one 28-minute fight processes in 14 to 18 minutes with the small detector). A
-cross-venue research engine compares Kalshi and Polymarket quotes in simulation.
+been measured against the live Kalshi and Polymarket prices. Video work has not started;
+its speed test passed (one 28-minute fight processes in 14 to 18 minutes with the small
+detector). A cross-venue research engine compares Kalshi and Polymarket quotes in
+simulation, and a paper-trading test covers the case where the model sides with one
+venue against the other.
 
 ## Results so far
 
@@ -45,6 +47,8 @@ Tried and dropped, because they did not help on the validation period: fighter h
 profiles and position-time statistics (`--profiles` and `--positions` reproduce this).
 On the hold-out that variant scores about one point higher after round 1, which is
 within noise; the choice was made on validation and is not revisited on the test set.
+More attempts, and the one change that is kept as an option, are under
+[Attempts to improve the model](#attempts-to-improve-the-model).
 
 The stat-sheet leader is whoever has landed more significant strikes so far. Reproduce
 with `uv run fightprob eval model` and `uv run fightprob eval baselines`.
@@ -79,6 +83,114 @@ official statistics, which may differ slightly from what was available live, and
 samples after rounds 3 and 4 are 36 and 33 fights. Reproduce with
 `uv run fightprob eval market`.
 
+### The model, Kalshi and Polymarket side by side
+
+Polymarket's public trade prints for the same fights are read the same way as Kalshi's.
+Where both venues have a recent trade at a round break, 30 seconds after the bell (581
+round breaks of 308 test fights, 15 November 2025 to 10 October 2026):
+
+| | Correct picks | Log-loss |
+|---|---|---|
+| Model (round statistics only) | 75.6% | 0.497 |
+| Kalshi | 79.0% | 0.452 |
+| Polymarket | 78.7% | 0.452 |
+
+| Pair | Same pick | Mean gap in probability | More than 5 points apart | More than 10 |
+|---|---|---|---|---|
+| Kalshi and Polymarket | 97.2% | 1.7 points | 3.1% | 0.7% |
+| Model and Kalshi | 82.4% | 11.4 points | 63.7% | 41.7% |
+| Model and Polymarket | 82.8% | 11.5 points | 64.5% | 41.3% |
+
+The two venues are the same price for practical purposes: Polymarket minus Kalshi is
+-0.3 points of accuracy (95% interval -1.7 to +1.1) and 0.000 in log-loss (-0.004 to
++0.004). All three pick the same fighter at 81.2% of these round breaks. The model
+usually picks the same fighter as the venues but sits about 11 points away from them,
+and it is the less accurate of the two views. Reproduce with
+`uv run fightprob eval venues`.
+
+One fight in full, from the most recent card in the data (models fitted on earlier
+fights only): `uv run fightprob eval fight allen duncan`.
+
+| P(Brendan Allen wins) | Model | Kalshi | Polymarket |
+|---|---|---|---|
+| Before the fight | 0.517 | 0.517 | 0.509 |
+| After round 1 | 0.402 | 0.469 | 0.500 |
+| After round 2 | 0.592 | 0.753 | 0.736 |
+| After round 3 | 0.560 | 0.738 | 0.749 |
+| After round 4 | 0.245 | 0.792 | 0.780 |
+
+Allen won by submission in round 5. After round 1 the model and Kalshi leaned to Duncan
+and Polymarket was level; after rounds 2 and 3 all three had Allen; after round 4 the
+model switched to Duncan on the round's statistics while both venues stayed with Allen.
+On the same card the opposite happened in Godinez against Souza: the model held Godinez
+at 0.77 and 0.69 at the two breaks while both venues fell below 0.15, and Godinez won a
+unanimous decision. One fight proves nothing either way; the tables above are the
+evidence.
+
+### Attempts to improve the model
+
+Every variant was compared with the current model on the validation period only (981
+fights, 2021 to 6 October 2023; current model log-loss 0.5035, accuracy 74.7%), paired
+by fight. A change is adopted only if its interval excludes zero.
+
+| Change | Log-loss change (95% interval) | Verdict |
+|---|---|---|
+| Sportsbook method-of-victory prices (decision, knockout, submission per fighter) | +0.0009 (-0.0032 to +0.0049) | No gain |
+| Age and reach | +0.0006 (-0.0025 to +0.0039) | No gain |
+| Weight division and women's bouts | +0.0008 (-0.0018 to +0.0036) | No gain |
+| All three together | +0.0006 (-0.0039 to +0.0052) | No gain |
+| Eight other model families in place of the boosted classifier | -0.0008 to +0.0006 | None clears zero |
+| Training on the 1,300 fights from 2018 on instead of all 4,200 | 0.0000 (-0.0068 to +0.0068) | The model is not short of data |
+| Refitting on newer fights (15 months fresher; the last 534 validation fights) | -0.0038 (-0.0106 to +0.0016) | Small, consistent, not conclusive |
+
+The method prices do carry information: they improve a prediction of whether the fight
+goes the distance (log-loss -0.0086, interval -0.0180 to -0.0001). That does not move
+the winner prediction, because who wins depends only weakly on how.
+
+The refit was the one candidate taken to the test fights, once. Refitting the base
+models every six months, instead of freezing them in October 2023, gives 76.1% against
+75.8% over the 1,000 test fights (+0.3 points, interval -0.3 to +0.9; log-loss -0.002,
+-0.005 to 0.000), and 74.2% against 72.8% over the 202 most recent (+1.3 points, 0.0 to
++2.8). The direction matches validation and the size is within noise, so it is offered
+as an option (`--refit-months 6`), not claimed as a gain.
+
+A model that also reads the Kalshi price does beat the current model on new fights.
+With weights fitted on fights before April 2026 (0.95 on the price at the bell, 0.42 on
+the model) and scored on the 202 fights after: 77.8% against 72.8% (+5.0 points,
+interval +1.0 to +8.9). It is still worse than the price by itself (80.2%; -2.3 points,
+-4.3 to -0.5), so the best available predictor on these fights is the market price,
+and the statistics add nothing to it. Reproduce with
+`uv run fightprob eval market --anchor-from 2026-04-01`.
+
+### Paper trades when one venue is the outlier
+
+If the model sits within 5 points of one venue and at least 10 from the other, the far
+venue is treated as mispriced: the fighter it underprices is bought there ($100), and
+the other fighter is bought on the near venue as a hedge, contract for contract.
+Positions are held to settlement and pay taker fees on both venues. An order is filled
+only against later trades in which someone else bought the same fighter at or below its
+limit, so fills are an upper bound. No real order is placed anywhere.
+
+Across 578 round breaks of 308 fights on both venues, the rule fired 6 times and 3
+orders filled.
+
+| Strategy | Signals | Filled | Paid | Profit |
+|---|---|---|---|---|
+| Far venue only | 6 | 3 | $206 | +$239 |
+| With the hedge | 6 | 3 | $490 | -$45 |
+| Model against Kalshi alone, same thresholds | 279 | 250 | $25,159 | -$1,379 (95% -$6,625 to +$3,822) |
+| Venues 6 points apart, no model, hedged | 40 | 15 | $1,454 | -$484 (95% -$1,072 to +$120) |
+
+**There is no evidence of a profit here.** The +$239 is one 20-cent underdog that won;
+the other two filled trades lost. Looser thresholds give up to 90 signals, and every
+interval on their profit includes zero, with the sign changing from one setting to the
+next. The rule rarely fires because the venues are within 5 points of each other at
+97% of round breaks while the model is typically 11 points from both. Further limits:
+Polymarket's trade times run about 5 seconds behind Kalshi's (median over 269
+finishes), so some gaps seen right after the bell are clock, not price; seven fights
+that ended in a draw or no contest are left out; and the model uses the final official
+statistics. Reproduce with `uv run fightprob eval outlier`.
+
 ## Setup
 
 ```bash
@@ -93,10 +205,14 @@ uv run fightprob data fetch            # pinned statistics, scorecard and odds f
 uv run fightprob data crawl-live       # per-round judges' scores (resumable)
 uv run fightprob kalshi backfill       # public trade tape for UFC winner markets
 uv run fightprob kalshi verify         # tape volume against published volume
+uv run fightprob polymarket backfill   # public trade prints for closed fight markets
 uv run fightprob data build            # processed tables under data/processed/
 uv run fightprob eval baselines        # accuracy of the baselines per checkpoint
 uv run fightprob eval model            # walk-forward test of the winner model
 uv run fightprob eval market           # the model against the live Kalshi price
+uv run fightprob eval venues           # the model beside Kalshi and Polymarket
+uv run fightprob eval fight allen duncan   # one fight, round by round
+uv run fightprob eval outlier          # paper trades when one venue is the outlier
 uv run fightprob corpus list           # list full-fight uploads (ids and titles only)
 uv run fightprob corpus build          # match uploads to fights, write corpus/manifest.csv
 uv run fightprob video fetch-models    # pinned pose and person-detector weights
@@ -109,9 +225,10 @@ uv run fightprob video benchmark FILE  # how long one fight takes to process
 |---|---|---|
 | ufcstats.com via [Greco1899/scrape_ufc_stats](https://github.com/Greco1899/scrape_ufc_stats) | Results and round-by-round statistics, 1994 onwards | Pinned commit and SHA-256 |
 | UFC live-stats feed | Each judge's score per round, position-time statistics, wall-clock round times | Crawled, gzipped locally |
-| [shortlikeafox/ultimate_ufc_dataset](https://github.com/shortlikeafox/ultimate_ufc_dataset) | Closing sportsbook odds, 2010 to March 2026 | Pinned commit and SHA-256 |
+| [shortlikeafox/ultimate_ufc_dataset](https://github.com/shortlikeafox/ultimate_ufc_dataset) | Closing sportsbook odds and method-of-victory prices, 2010 to March 2026 | Pinned commit and SHA-256 |
 | [komaksym/UFC-DataLab](https://github.com/komaksym/UFC-DataLab) | Judges' total scores, 2020 to 2024 | Pinned commit and SHA-256 |
 | Kalshi public API | Every trade in UFC winner markets since May 2025 | No account needed |
+| Polymarket public API | Trade prints of fight winner markets since November 2025 (the most recent 10,000 or so per market) | No account needed |
 | YouTube channel listings | Ids, titles and durations of full-fight uploads | Metadata only |
 
 No video, market data or third-party statistics are stored in this repository: `data/`

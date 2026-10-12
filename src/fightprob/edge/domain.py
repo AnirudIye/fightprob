@@ -147,6 +147,7 @@ class ConfigError(ValueError):
         self.errors = errors
 
 
+MAX_MS = 86_400_000  # one day; longer delays and windows are refused as mistakes
 _INT_FIELDS = ("max_quote_age_ms", "max_cross_venue_skew_ms", "latency_ms", "episode_gap_ms")
 _DECIMAL_FIELDS = (
     "max_quantity", "buy_fee_bps", "sell_fee_bps", "slippage_bps_per_leg", "min_net_edge",
@@ -183,8 +184,8 @@ class ExperimentConfig:
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int):
                 errors[name] = "must be an integer"
-            elif name != "random_seed" and value < 0:
-                errors[name] = "must be >= 0"
+            elif name != "random_seed" and not 0 <= value <= MAX_MS:
+                errors[name] = f"must be between 0 and {MAX_MS}"
         for name in _DECIMAL_FIELDS:
             value = getattr(self, name)
             if not isinstance(value, Decimal) or not value.is_finite():
@@ -195,9 +196,12 @@ class ExperimentConfig:
                 errors[name] = "must be >= 0"
         if not isinstance(self.fill_policy, FillPolicy):
             errors["fill_policy"] = f"must be one of {[policy.value for policy in FillPolicy]}"
+        if not isinstance(self.allow_crossed, bool):
+            errors["allow_crossed"] = "must be true or false"
         for venue, schedule in self.venue_fees.items():
-            if schedule.rate < 0 or schedule.quantum < 0:
-                errors[f"venue_fees.{venue}"] = "rate and quantum must be >= 0"
+            finite = schedule.rate.is_finite() and schedule.quantum.is_finite()
+            if not finite or schedule.rate < 0 or schedule.quantum < 0:
+                errors[f"venue_fees.{venue}"] = "rate and quantum must be finite and >= 0"
         if errors:
             raise ConfigError(errors)
 

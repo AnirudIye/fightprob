@@ -199,3 +199,20 @@ def test_fees_never_raise_net_and_quantity_never_exceeds_any_limit(
     smaller = dataclasses.replace(cheap, max_quantity=cap / 2)
     capped = evaluate_pair(buy, sell, at(0), smaller).quantity
     assert capped is not None and first.quantity is not None and capped <= first.quantity
+
+
+def test_configuration_refuses_values_that_only_look_valid() -> None:
+    for payload, field in (
+        ({"allow_crossed": "false"}, "allow_crossed"),  # a non-empty string is truthy
+        ({"latency_ms": 10**18}, "latency_ms"),
+        ({"episode_gap_ms": 10**18}, "episode_gap_ms"),
+        ({"venue_fees": {"KALSHI": {"kind": "QUADRATIC", "rate": "NaN"}}}, "venue_fees.KALSHI"),
+        (
+            {"venue_fees": {"KALSHI": {"kind": "QUADRATIC", "rate": "Infinity"}}},
+            "venue_fees.KALSHI",
+        ),
+    ):
+        with pytest.raises(ConfigError) as caught:
+            ExperimentConfig.from_json(payload)
+        assert set(caught.value.errors) == {field}
+    assert ExperimentConfig.from_json({"allow_crossed": True}).allow_crossed is True

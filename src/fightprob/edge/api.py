@@ -61,7 +61,7 @@ class SyntheticRequest(BaseModel):
         extra="forbid", json_schema_extra={"example": {"preset": "brief_discrepancy", "seed": 42}}
     )
     preset: str
-    seed: int = 42
+    seed: int = Field(42, ge=0, le=2**32 - 1)
     duration_seconds: float = Field(60.0, ge=20, le=86_400)
     event_rate: float = Field(20.0, gt=0, le=1000)
 

@@ -181,3 +181,18 @@ def test_the_background_worker_completes_a_queued_run(tmp_path: Path) -> None:
     assert status == "COMPLETED"
     summary = json.loads((tmp_path / "runs" / run_id / "summary.json").read_text())
     assert summary["run_id"] == run_id
+
+
+def test_out_of_range_values_are_refused_at_the_boundary(client: TestClient) -> None:
+    oversized = client.post("/api/v1/datasets/synthetic", json=SHORT | {"seed": 10**30})
+    assert (oversized.status_code, oversized.json()["code"]) == (400, "INVALID_REQUEST")
+    dataset = client.post("/api/v1/datasets/synthetic", json=SHORT).json()["dataset_id"]
+    for config, field in (
+        ({"latency_ms": 10**18}, "latency_ms"),
+        ({"allow_crossed": "false"}, "allow_crossed"),
+        ({"venue_fees": {"X": {"kind": "QUADRATIC", "rate": "NaN"}}}, "venue_fees.X"),
+    ):
+        refused = client.post("/api/v1/experiments", json={"dataset_id": dataset, "config": config})
+        assert (refused.status_code, refused.json()["code"]) == (400, "INVALID_CONFIG")
+        assert set(refused.json()["details"]) == {field}
+    assert client.get("/api/v1/experiments").json()["total"] == 0

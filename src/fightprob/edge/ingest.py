@@ -68,14 +68,26 @@ def _decimal(record: Mapping[str, Any], name: str, reason: ReasonCode) -> Decima
 
 
 def _levels(record: Mapping[str, Any], name: str) -> tuple[Level, ...]:
+    """Depth beyond the top, held to the same rules as the top and required best-first."""
     raw = record.get(name) or []
+    levels = []
     try:
-        levels = tuple(Level(Decimal(str(price)), Decimal(str(size))) for price, size in raw)
+        for price, size in raw:
+            if any(
+                isinstance(v, bool) or not isinstance(v, str | int | Decimal) for v in (price, size)
+            ):
+                raise TypeError
+            levels.append(Level(Decimal(price), Decimal(size)))
     except (InvalidOperation, ValueError, TypeError):
         raise _Reject(ReasonCode.MALFORMED_RECORD, f"{name} is malformed") from None
-    if any(level.price <= 0 or level.size < 0 for level in levels):
-        raise _Reject(ReasonCode.INVALID_PRICE, f"{name} has a non-positive price or size")
-    return levels
+    if any(not level.price.is_finite() or level.price <= 0 for level in levels):
+        raise _Reject(ReasonCode.INVALID_PRICE, f"{name} has a non-positive or non-finite price")
+    if any(not level.size.is_finite() or level.size < 0 for level in levels):
+        raise _Reject(ReasonCode.INVALID_SIZE, f"{name} has a negative or non-finite size")
+    prices = [level.price for level in levels]
+    if prices != sorted(prices, reverse=name.startswith("bid")):
+        raise _Reject(ReasonCode.MALFORMED_RECORD, f"{name} is not ordered best price first")
+    return tuple(levels)
 
 
 def _side(record: Mapping[str, Any], side: str) -> tuple[Decimal | None, Decimal | None]:

@@ -286,3 +286,23 @@ def test_episodes_and_hold_out_labels_follow_the_whole_stream() -> None:
     early, late = run.holdout["development"]["detection"], run.holdout["holdout"]["detection"]
     assert (early["truth_intervals"], early["recall"]) == (1, 1.0)
     assert (late["truth_intervals"], late["recall"]) == (0, None)
+
+
+@pytest.mark.parametrize(
+    ("levels", "reason"),
+    [
+        ({"ask_levels": [["NaN", "1"]]}, ReasonCode.INVALID_PRICE),
+        ({"ask_levels": [["100.05", "NaN"]]}, ReasonCode.INVALID_SIZE),
+        ({"ask_levels": [["100.05", "Infinity"]]}, ReasonCode.INVALID_SIZE),
+        ({"ask_levels": [[100.05, 10.5]]}, ReasonCode.MALFORMED_RECORD),  # binary floats
+        ({"ask_levels": [["100.50", "9"], ["100.05", "2"]]}, ReasonCode.MALFORMED_RECORD),
+        ({"bid_levels": [["99.90", "9"], ["99.95", "2"]]}, ReasonCode.MALFORMED_RECORD),
+    ],
+)
+def test_depth_levels_are_held_to_the_same_rules_as_the_top_of_book(
+    levels: Json, reason: ReasonCode
+) -> None:
+    result = normalise([_record(**levels)], "d1")
+    assert result.quotes == [] and [r.reason for r in result.rejections] == [reason]
+    good = _record(ask_levels=[["100.05", "4"], ["100.10", "6"]], bid_levels=[["99.95", "10"]])
+    assert len(normalise([good], "d1").quotes[0].ask_levels) == 2

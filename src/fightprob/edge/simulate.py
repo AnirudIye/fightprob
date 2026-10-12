@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
 
-from fightprob.edge.detect import Detector
+from fightprob.edge.detect import Detector, Episode, EpisodeTracker
 from fightprob.edge.domain import (
     CandidateObservation,
     Decision,
@@ -68,6 +68,7 @@ class LedgerEvent:
 @dataclass
 class SimulationResult:
     observations: list[CandidateObservation] = field(default_factory=list)  # the notable ones
+    episodes: list[Episode] = field(default_factory=list)  # grouped over every evaluation
     decision_counts: dict[str, int] = field(default_factory=dict)
     reason_counts: dict[str, int] = field(default_factory=dict)
     orders: list[OrderResult] = field(default_factory=list)
@@ -124,6 +125,7 @@ class _Replay:
     def __init__(self, config: ExperimentConfig) -> None:
         self.config = config
         self.detector = Detector(config)
+        self.episodes = EpisodeTracker(config.episode_gap_ms)
         self.result = SimulationResult()
         self.pending: deque[Order] = deque()
         self.in_flight: set[tuple[str, str, str]] = set()
@@ -192,6 +194,19 @@ class _Replay:
             self._room(sell_venue, instrument, Side.SELL),
         )
         quantity = min(offered, wanted, self.config.max_quantity, room)
+        if 0 < quantity != observation.quantity:
+            # The edge was worked out for another quantity, and a fee rounded up to a
+            # quantum does not shrink with the order. Check it again at this size.
+            ask, bid = observation.buy_ask, observation.sell_bid
+            net = (
+                quantity * (bid - ask)
+                - self.config.fee(buy_venue, Side.BUY, ask, quantity)
+                - self.config.fee(sell_venue, Side.SELL, bid, quantity)
+                - self.config.slippage(ask, quantity)
+                - self.config.slippage(bid, quantity)
+            )
+            if net / quantity < self.config.min_net_edge:
+                return
         if quantity <= 0:
             if room <= 0 and key not in self.blocked:
                 self.blocked.add(key)
@@ -331,6 +346,7 @@ class _Replay:
                 for reason in observation.reason_codes:
                     reasons = self.result.reason_counts
                     reasons[reason.value] = reasons.get(reason.value, 0) + 1
+                self.episodes.add(observation)
                 if keep(observation):
                     self.result.observations.append(observation)
                 self.consider(observation)
@@ -350,6 +366,7 @@ class _Replay:
         for since in self.exposed_since.values():
             assert last is not None
             self.result.exposure_ms += (last - since) / timedelta(milliseconds=1)
+        self.result.episodes = self.episodes.episodes()
 
 
 def simulate(

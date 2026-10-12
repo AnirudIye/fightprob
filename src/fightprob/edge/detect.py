@@ -7,6 +7,7 @@ under one configuration, not an order.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -145,37 +146,56 @@ class Episode:
         return (self.end - self.start) / timedelta(milliseconds=1)
 
 
-def group_episodes(observations: Iterable[CandidateObservation], gap_ms: int) -> list[Episode]:
-    """Group candidate observations into episodes; the observations themselves are kept.
+class EpisodeTracker:
+    """Groups candidate observations into episodes as evaluations arrive.
 
-    An episode ends when its pair is evaluated and no longer qualifies, or when the
-    candidate is not seen again within `gap_ms`.
+    It must be fed every evaluation, not only the candidates: an episode ends when its
+    pair is evaluated and no longer qualifies, or when the candidate is not seen again
+    within `gap_ms`.
     """
-    gap = timedelta(milliseconds=gap_ms)
-    open_episodes: dict[tuple[str, str, str], Episode] = {}
-    done: list[Episode] = []
-    for observation in observations:
+
+    def __init__(self, gap_ms: int) -> None:
+        self.gap = timedelta(milliseconds=gap_ms)
+        self.open: dict[tuple[str, str, str], Episode] = {}
+        self.done: list[Episode] = []
+
+    def add(self, observation: CandidateObservation) -> None:
         key = observation.key
-        current = open_episodes.get(key)
+        current = self.open.get(key)
         is_candidate = observation.decision is Decision.COST_ADJUSTED_CANDIDATE
-        if current is not None and (not is_candidate or observation.event_time - current.end > gap):
-            ended = current.end if is_candidate else min(observation.event_time, current.end + gap)
-            done.append(
-                Episode(*key, current.start, ended, current.observations, current.peak_net_edge)
+        if current is not None and (
+            not is_candidate or observation.event_time - current.end > self.gap
+        ):
+            ended = (
+                current.end if is_candidate else min(observation.event_time, current.end + self.gap)
             )
+            self.done.append(dataclasses.replace(current, end=ended))
             current = None
-            del open_episodes[key]
+            del self.open[key]
         if is_candidate:
             assert observation.net_edge_per_unit is not None
             if current is None:
-                open_episodes[key] = Episode(
+                self.open[key] = Episode(
                     *key, observation.event_time, observation.event_time, 1,
                     observation.net_edge_per_unit,
                 )  # fmt: skip
             else:
-                open_episodes[key] = Episode(
+                self.open[key] = Episode(
                     *key, current.start, observation.event_time, current.observations + 1,
                     max(current.peak_net_edge, observation.net_edge_per_unit),
                 )  # fmt: skip
-    done.extend(open_episodes.values())
-    return sorted(done, key=lambda e: (e.start, e.instrument_id, e.buy_venue_id, e.sell_venue_id))
+
+    def episodes(self) -> list[Episode]:
+        """Finished and still-open episodes, in order of start."""
+        return sorted(
+            [*self.done, *self.open.values()],
+            key=lambda e: (e.start, e.instrument_id, e.buy_venue_id, e.sell_venue_id),
+        )
+
+
+def group_episodes(observations: Iterable[CandidateObservation], gap_ms: int) -> list[Episode]:
+    """Group a complete stream of evaluations into episodes; the observations are kept."""
+    tracker = EpisodeTracker(gap_ms)
+    for observation in observations:
+        tracker.add(observation)
+    return tracker.episodes()

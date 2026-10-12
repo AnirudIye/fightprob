@@ -20,7 +20,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
-from fightprob.edge.detect import Episode, group_episodes
+from fightprob.edge.detect import Episode
 from fightprob.edge.domain import (
     SIMULATION_LABEL,
     ExperimentConfig,
@@ -260,10 +260,13 @@ class Run:
         return summary
 
 
-def _measure(dataset: Dataset, quotes: Sequence[Quote], config: ExperimentConfig) -> dict[str, Any]:
+def _measure(
+    quotes: Sequence[Quote],
+    config: ExperimentConfig,
+    truth: Sequence[GroundTruth] | None,
+) -> dict[str, Any]:
     result = simulate(quotes, config)
-    episodes = group_episodes(result.observations, config.episode_gap_ms)
-    return summarise(result, episodes, dataset.ground_truth)
+    return summarise(result, result.episodes, truth)
 
 
 def _scaled_fees(config: ExperimentConfig, scale: Decimal, slippage: Decimal) -> ExperimentConfig:
@@ -284,7 +287,7 @@ def sensitivity(dataset: Dataset, config: ExperimentConfig) -> dict[str, Any]:
     keep = ("candidate_observations", "orders", "fill_rate", "net_simulated_pnl", "max_drawdown")
 
     def row(changed: ExperimentConfig, **labels: Any) -> dict[str, Any]:
-        metrics = _measure(dataset, dataset.quotes, changed)
+        metrics = _measure(dataset.quotes, changed, dataset.ground_truth)
         return labels | {name: metrics[name] for name in keep}
 
     costs = [
@@ -314,11 +317,15 @@ def holdout_split(
     cut = dataset.time_start + (dataset.time_end - dataset.time_start) * development_share
     early = [quote for quote in dataset.quotes if quote.observed_at < cut]
     late = [quote for quote in dataset.quotes if quote.observed_at >= cut]
+    # Each part is scored only against the labelled intervals that fall inside it.
+    truth = dataset.ground_truth
+    before = None if truth is None else [interval for interval in truth if interval.start < cut]
+    after = None if truth is None else [interval for interval in truth if interval.end > cut]
     return {
         "split_at": cut,
         "development_share_of_time": development_share,
-        "development": _measure(dataset, early, config),
-        "holdout": _measure(dataset, late, config),
+        "development": _measure(early, config, before),
+        "holdout": _measure(late, config, after),
         "note": "chronological split; the configuration was fixed before either part was "
         "replayed, and positions do not carry across the split",
     }
@@ -337,7 +344,7 @@ def run_experiment(
     """Replay a dataset under a configuration. Rerunning makes a new run id, same numbers."""
     created = clock()
     result = simulate(dataset.quotes, config)
-    episodes = group_episodes(result.observations, config.episode_gap_ms)
+    episodes = result.episodes
     return Run(
         run_id=run_id or str(uuid.uuid4()),
         name=name or f"{dataset.dataset_id} run",

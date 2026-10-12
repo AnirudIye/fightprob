@@ -62,6 +62,11 @@ arrive after the last quote are executed against the final state.
 
 At most one order is in flight per instrument, direction and venue pair.
 
+An order may be smaller than the quantity the candidate was evaluated at, because
+displayed size was already taken or a position limit is close. The net edge is then
+worked out again at the smaller size, and the order is not sent if it falls below
+`min_net_edge`: a fee rounded up to a cent does not shrink with the order.
+
 ## Fills
 
 Each leg carries a limit: the price seen at the decision, loosened by half of the edge

@@ -268,3 +268,21 @@ def test_command_line_runs_a_preset_and_refuses_a_bad_configuration(
     assert main([*arguments, str(tmp_path), "--set", "max_quantity=-1"]) == 2
     assert "INVALID_CONFIG" in capsys.readouterr().out
     assert len(list((tmp_path / "runs").iterdir())) == 1  # nothing was created for it
+
+
+def test_episodes_and_hold_out_labels_follow_the_whole_stream() -> None:
+    run = run_experiment(
+        synthetic_dataset("brief_discrepancy", 42), ExperimentConfig(), with_holdout=True
+    )
+    assert run.dataset.ground_truth is not None and run.holdout is not None
+    (episode,) = run.episodes
+    (truth,) = run.dataset.ground_truth
+    # The episode ends at the evaluation that no longer qualifies, which is not itself a
+    # kept observation; grouping only the kept ones used to end it one quote early.
+    assert (episode.start, episode.end) == (truth.start, truth.end)
+    assert run.metrics["episode_persistence_ms_mean"] == 2000.0
+    # The injected interval lies wholly in the earlier part, so the later part has
+    # nothing to find and no recall to report.
+    early, late = run.holdout["development"]["detection"], run.holdout["holdout"]["detection"]
+    assert (early["truth_intervals"], early["recall"]) == (1, 1.0)
+    assert (late["truth_intervals"], late["recall"]) == (0, None)

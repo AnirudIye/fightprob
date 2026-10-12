@@ -212,3 +212,27 @@ def test_any_stream_reconciles_and_never_looks_ahead(
     result = simulate(quotes, config)
     reconcile(result, quotes, config)
     assert simulate(list(reversed(quotes)), config) == result
+
+
+def test_an_order_cut_below_its_quantity_is_sent_only_if_the_edge_survives() -> None:
+    config = dataclasses.replace(
+        NOW,
+        max_quantity=Decimal(100),
+        max_cross_venue_skew_ms=5000,
+        venue_fees={
+            "KALSHI": FeeSchedule(FeeKind.QUADRATIC, Decimal("0.07"), Decimal("0.01")),
+            "POLYMARKET": FeeSchedule(FeeKind.QUADRATIC, Decimal("0.05"), Decimal("0.0001")),
+        },
+    )
+    quotes = [
+        quote("KALSHI", 0, "0.44", "0.46", 100, "10.05"),
+        quote("POLYMARKET", 0, "0.52", "0.54", 10, 100),
+        # Polymarket requotes; Kalshi has 0.05 left. The observation still says 10, but a
+        # fee rounded up to a cent makes 0.05 contracts a loss, so nothing is sent.
+        quote("POLYMARKET", 1000, "0.52", "0.54", 10, 100),
+    ]
+    result = simulate(quotes, config)
+    assert result.decision_counts["COST_ADJUSTED_CANDIDATE"] == 2
+    assert [outcome.order.quantity for outcome in result.orders] == [Decimal(10)]
+    assert result.net_pnl == Decimal("0.2952")
+    reconcile(result, quotes, config)

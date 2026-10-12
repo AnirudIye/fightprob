@@ -13,20 +13,26 @@ from numpy.typing import NDArray
 from fightprob.corpus.listing import save_listings
 from fightprob.corpus.manifest import match_listings, read_listings, select_corpus
 from fightprob.data.build import WINNER_SERIES, build_tables
+from fightprob.data.context import GROUPS as CONTEXT_GROUPS
+from fightprob.data.context import attach_context, load_method_odds
 from fightprob.data.profiles import attach_profiles
 from fightprob.data.sources import fetch_raw
 from fightprob.data.ufc_live import DEFAULT_LAST_EVENT, LiveFeed, crawl
 from fightprob.edge.cli import add_commands as add_edge_commands
 from fightprob.eval.baselines import score, strike_leader
 from fightprob.eval.checkpoints import build_checkpoints
-from fightprob.eval.market import attach_market_prices, blend, market_column
+from fightprob.eval.market import (
+    attach_market_prices,
+    blend,
+    market_column,
+)
 from fightprob.eval.metrics import accuracy, bootstrap_gap, correct, log_loss, summarise, surprise
 from fightprob.markets import polymarket_tape
 from fightprob.markets.kalshi import KalshiPublic
 from fightprob.markets.polymarket import PolymarketPublic
 from fightprob.markets.tape import backfill_series, load_markets, load_trades, reconcile_volume
 from fightprob.markets.units import COUNT_SCALE
-from fightprob.models.winner import BASE_COLUMNS, walk_forward
+from fightprob.models.winner import BASE_COLUMNS, refit_starts, walk_forward
 
 DEFAULT_KALSHI_DIR = Path("data/kalshi")
 DEFAULT_POLYMARKET_DIR = Path("data/polymarket")
@@ -101,6 +107,9 @@ def _score_holdout(
     *,
     profiles: bool = False,
     positions: bool = False,
+    context: tuple[str, ...] = (),
+    raw: Path = DEFAULT_RAW_DIR,
+    refit_months: int | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame, NDArray[np.float64], date, int]:
     """Walk-forward predictions with the baselines attached.
 
@@ -112,6 +121,13 @@ def _score_holdout(
     position_rounds = None
     if profiles:
         fights = attach_profiles(fights, rounds)
+    if context:
+        fights = attach_context(
+            fights,
+            method_odds=load_method_odds(raw / "odds") if "method" in context else None,
+            live_fights=pl.read_parquet(processed / "live_fights.parquet"),
+            groups=context,
+        )
     if positions:
         position_rounds = pl.read_parquet(processed / "position_rounds.parquet")
 
@@ -121,7 +137,13 @@ def _score_holdout(
     )
     holdout_start = recent.select(pl.col("event_date").min()).item()
     validation, holdout, weights = walk_forward(
-        fights, rounds, judge_rounds, stack_start, holdout_start, position_rounds
+        fights,
+        rounds,
+        judge_rounds,
+        stack_start,
+        holdout_start,
+        position_rounds,
+        refit_months=refit_months,
     )
     extra = {"p_favourite": pl.col("prior"), "p_strike_leader": strike_leader()}
     return (
@@ -141,6 +163,9 @@ def _eval_model(args: argparse.Namespace) -> int:
         args.stack_start,
         profiles=args.profiles,
         positions=args.positions,
+        context=tuple(args.context),
+        raw=args.raw,
+        refit_months=args.refit_months,
     )
     holdout.write_parquet(args.processed / "holdout_scored.parquet")
 
@@ -165,12 +190,41 @@ def _eval_model(args: argparse.Namespace) -> int:
         print(
             summary.select("after_round", pl.col("^.*_logloss$").exclude("strike_leader_logloss"))
         )
+    if args.refit_months is not None:
+        _, frozen, _, _, _ = _score_holdout(
+            args.processed,
+            args.holdout,
+            args.stack_start,
+            profiles=args.profiles,
+            positions=args.positions,
+            context=tuple(args.context),
+            raw=args.raw,
+        )
+        keys = ["fight_id", "after_round"]
+        both = holdout.join(frozen.select(*keys, p_frozen="p_stack"), on=keys)
+        last_event = max(both["event_date"].to_list())
+        starts = refit_starts(holdout_start, last_event, args.refit_months)
+        print(
+            f"\nrefitted every {args.refit_months} months minus fitted once before "
+            f"{holdout_start!s}, 95% intervals from resampling fights:"
+        )
+        recent = starts[-2] if len(starts) > 1 else starts[-1]  # the last block can be tiny
+        for label, part in (
+            ("whole hold-out", both),
+            (f"from {recent!s}", both.filter(pl.col("event_date") >= recent)),
+        ):
+            print(
+                f"  {label:18} {part.height} checkpoints of {part['fight_id'].n_unique()} "
+                f"fights: {_gap_text(part, 'p_stack', 'p_frozen')}"
+            )
     return 0
 
 
 def _eval_market(args: argparse.Namespace) -> int:
     """The winner model against the live Kalshi price at round breaks of the hold-out."""
-    _, holdout, _, holdout_start, _ = _score_holdout(args.processed, args.holdout, args.stack_start)
+    _, holdout, _, holdout_start, _ = _score_holdout(
+        args.processed, args.holdout, args.stack_start, refit_months=args.refit_months
+    )
     timed = attach_market_prices(
         holdout,
         pl.read_parquet(args.processed / "round_times.parquet"),
@@ -225,6 +279,15 @@ def _eval_market(args: argparse.Namespace) -> int:
     print(f"blend minus market{max(args.offsets):+d}s (equal-weight log-odds, nothing fitted):")
     print(f"  {'':12} {gap('p_blend', latest)}")
     return 0
+
+
+def _gap_text(scored: pl.DataFrame, first: str, second: str) -> str:
+    picks = bootstrap_gap(scored, first, second, correct)
+    loss = bootstrap_gap(scored, first, second, surprise)
+    return (
+        f"accuracy {picks[0] * 100:+.1f} points ({picks[1] * 100:+.1f} to "
+        f"{picks[2] * 100:+.1f}), log-loss {loss[0]:+.3f} ({loss[1]:+.3f} to {loss[2]:+.3f})"
+    )
 
 
 def _corpus_urls(args: argparse.Namespace) -> int:
@@ -399,6 +462,7 @@ def main(argv: list[str] | None = None) -> int:
     baselines.add_argument("--holdout", type=int, default=1000, help="most recent N fights")
     baselines.set_defaults(func=_eval_baselines)
 
+    refit_help = "refit the base models before each block of this many months of the hold-out"
     model_eval = eval_commands.add_parser("model", help="walk-forward test of the winner model")
     model_eval.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED_DIR)
     model_eval.add_argument("--holdout", type=int, default=1000, help="most recent N fights")
@@ -410,6 +474,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     model_eval.add_argument("--profiles", action="store_true", help="add fighter profiles")
     model_eval.add_argument("--positions", action="store_true", help="add position-time stats")
+    model_eval.add_argument(
+        "--context",
+        nargs="*",
+        default=[],
+        choices=CONTEXT_GROUPS,
+        help="add pre-fight context: method-of-victory prices, age and reach, division",
+    )
+    model_eval.add_argument("--raw", type=Path, default=DEFAULT_RAW_DIR)
+    model_eval.add_argument("--refit-months", type=int, help=refit_help)
     model_eval.set_defaults(func=_eval_model)
 
     market_eval = eval_commands.add_parser(
@@ -427,6 +500,7 @@ def main(argv: list[str] | None = None) -> int:
         help="seconds from the end-of-round bell at which the price is read",
     )
     market_eval.add_argument("--window", type=float, default=15.0, help="averaging window, s")
+    market_eval.add_argument("--refit-months", type=int, help=refit_help)
     market_eval.set_defaults(func=_eval_market)
 
     corpus = groups.add_parser("corpus", help="video manifest (ids only, no footage)")

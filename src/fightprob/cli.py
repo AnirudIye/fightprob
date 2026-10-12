@@ -7,11 +7,26 @@ from pathlib import Path
 
 import polars as pl
 
+from fightprob.data.build import build_tables
+from fightprob.data.sources import fetch_raw
 from fightprob.markets.kalshi import KalshiPublic
 from fightprob.markets.tape import backfill_series, load_markets, load_trades, reconcile_volume
 from fightprob.markets.units import COUNT_SCALE
 
 DEFAULT_KALSHI_DIR = Path("data/kalshi")
+DEFAULT_RAW_DIR = Path("data/raw")
+DEFAULT_PROCESSED_DIR = Path("data/processed")
+
+
+def _data_fetch(args: argparse.Namespace) -> int:
+    fetch_raw(args.raw)
+    return 0
+
+
+def _data_build(args: argparse.Namespace) -> int:
+    for name, value in build_tables(args.raw, args.out).items():
+        print(f"{name:28} {value}")
+    return 0
 
 
 def _kalshi_backfill(args: argparse.Namespace) -> int:
@@ -83,6 +98,18 @@ def main(argv: list[str] | None = None) -> int:
     verify.add_argument("--out", type=Path, default=DEFAULT_KALSHI_DIR)
     verify.add_argument("--tolerance", type=float, default=0.005, help="allowed shortfall")
     verify.set_defaults(func=_kalshi_verify)
+
+    data = groups.add_parser("data", help="fight statistics, scorecards and odds")
+    data_commands = data.add_subparsers(dest="command", required=True)
+
+    fetch = data_commands.add_parser("fetch", help="download the pinned raw files")
+    fetch.add_argument("--raw", type=Path, default=DEFAULT_RAW_DIR)
+    fetch.set_defaults(func=_data_fetch)
+
+    build = data_commands.add_parser("build", help="build the processed tables")
+    build.add_argument("--raw", type=Path, default=DEFAULT_RAW_DIR)
+    build.add_argument("--out", type=Path, default=DEFAULT_PROCESSED_DIR)
+    build.set_defaults(func=_data_build)
 
     args = parser.parse_args(argv)
     result: int = args.func(args)

@@ -11,7 +11,7 @@ This is a research project. It places no orders and holds no real money.
 
 ## Status
 
-Just started: project setup, tooling and the dependency audit.
+Week 1 of 8: market-data backfill and fight statistics.
 
 ## Setup
 
@@ -19,6 +19,27 @@ Just started: project setup, tooling and the dependency audit.
 uv sync --locked
 uv run pytest
 ```
+
+## Pipeline
+
+```bash
+uv run fightprob data fetch            # pinned statistics, scorecard and odds files
+uv run fightprob kalshi backfill       # public trade tape for UFC winner markets
+uv run fightprob kalshi verify         # tape volume against published volume
+uv run fightprob data build            # processed tables under data/processed/
+```
+
+## Data
+
+| Source | What it provides | Access |
+|---|---|---|
+| ufcstats.com via [Greco1899/scrape_ufc_stats](https://github.com/Greco1899/scrape_ufc_stats) | Results and round-by-round statistics, 1994 onwards | Pinned commit and SHA-256 |
+| [shortlikeafox/ultimate_ufc_dataset](https://github.com/shortlikeafox/ultimate_ufc_dataset) | Closing sportsbook odds, 2010 to March 2026 | Pinned commit and SHA-256 |
+| [komaksym/UFC-DataLab](https://github.com/komaksym/UFC-DataLab) | Judges' total scores, 2020 to 2024 | Pinned commit and SHA-256 |
+| Kalshi public API | Every trade in UFC winner markets since May 2025 | No account needed |
+
+No market data or third-party statistics are stored in this repository: `data/` is
+git-ignored.
 
 ## Dependency safety
 

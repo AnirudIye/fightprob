@@ -7,6 +7,8 @@ from pathlib import Path
 
 import polars as pl
 
+from fightprob.corpus.listing import save_listings
+from fightprob.corpus.manifest import match_listings, read_listings, select_corpus
 from fightprob.data.build import build_tables
 from fightprob.data.sources import fetch_raw
 from fightprob.data.ufc_live import DEFAULT_LAST_EVENT, LiveFeed, crawl
@@ -17,6 +19,37 @@ from fightprob.markets.units import COUNT_SCALE
 DEFAULT_KALSHI_DIR = Path("data/kalshi")
 DEFAULT_RAW_DIR = Path("data/raw")
 DEFAULT_PROCESSED_DIR = Path("data/processed")
+DEFAULT_LISTINGS = Path("data/corpus/listings.jsonl")
+DEFAULT_MANIFEST = Path("corpus/manifest.csv")
+
+
+def _corpus_urls(args: argparse.Namespace) -> int:
+    """Print one watch URL per manifest row, for the user's own download step."""
+    manifest = pl.read_csv(args.manifest)
+    if args.tier:
+        manifest = manifest.filter(pl.col("tier") == args.tier)
+    for video_id in manifest["video_id"].head(args.limit or manifest.height):
+        print(f"https://www.youtube.com/watch?v={video_id}")
+    return 0
+
+
+def _corpus_list(args: argparse.Namespace) -> int:
+    print(f"{save_listings(args.listings)} unique videos listed in {args.listings}")
+    return 0
+
+
+def _corpus_build(args: argparse.Namespace) -> int:
+    fights = pl.read_parquet(args.processed / "fights.parquet")
+    matched = match_listings(read_listings(args.listings), fights)
+    chosen = select_corpus(matched, fights, target=args.target)
+    args.manifest.parent.mkdir(parents=True, exist_ok=True)
+    chosen.write_csv(args.manifest)
+    hours = chosen["duration_s"].sum() / 3600
+    print(f"{matched.height} fights have a full-fight upload; {chosen.height} selected")
+    print(f"{hours:.0f} hours of video, manifest written to {args.manifest}")
+    with pl.Config(tbl_rows=12):
+        print(chosen.group_by("tier", "method_class").len().sort("tier", "method_class"))
+    return 0
 
 
 def _data_fetch(args: argparse.Namespace) -> int:
@@ -134,6 +167,26 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("--out", type=Path, default=DEFAULT_PROCESSED_DIR)
     build.add_argument("--kalshi", type=Path, default=DEFAULT_KALSHI_DIR)
     build.set_defaults(func=_data_build)
+
+    corpus = groups.add_parser("corpus", help="video manifest (ids only, no footage)")
+    corpus_commands = corpus.add_subparsers(dest="command", required=True)
+
+    listing = corpus_commands.add_parser("list", help="list full-fight uploads on YouTube")
+    listing.add_argument("--listings", type=Path, default=DEFAULT_LISTINGS)
+    listing.set_defaults(func=_corpus_list)
+
+    manifest = corpus_commands.add_parser("build", help="match uploads to fights, pick ~300")
+    manifest.add_argument("--listings", type=Path, default=DEFAULT_LISTINGS)
+    manifest.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED_DIR)
+    manifest.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    manifest.add_argument("--target", type=int, default=300)
+    manifest.set_defaults(func=_corpus_build)
+
+    urls = corpus_commands.add_parser("urls", help="print the manifest's video URLs")
+    urls.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    urls.add_argument("--tier", choices=["train", "backtest"])
+    urls.add_argument("--limit", type=int)
+    urls.set_defaults(func=_corpus_urls)
 
     args = parser.parse_args(argv)
     result: int = args.func(args)

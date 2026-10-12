@@ -1,0 +1,301 @@
+fight_id,video_id,language,duration_s,match,title,event_date,fighter_a,fighter_b,method_class,end_round,scheduled_rounds,tier
+9e9d1764a015f313,lTjS3rTi1BU,es,1710,last_name,VeChain #UFC322 Pelea Gratis: Shevchenko vs Fiorot,2025-05-10,Valentina Shevchenko,Manon Fiorot,decision,5,5,backtest
+b873c116e39c9920,PA4Eg8bsnmM,es,1717,last_name,VeChain #UFC322 Pelea Gratis: Della Maddalena vs Muhammad,2025-05-10,Belal Muhammad,Jack Della Maddalena,decision,5,5,backtest
+c7190cd03e53fb61,fHaWtV8LtLc,es,622,last_name,#UFCParis Pelea Gratis Benoit Saint Denis vs Kyle Prepolec,2025-05-10,Benoit Saint Denis,Kyle Prepolec,submission,2,3,backtest
+212527d462690304,0gIcsKUTiVA,es,972,last_name,#UFCRio Pelea Gratis: Gamrot vs. Klein,2025-05-31,Mateusz Gamrot,Ludovit Klein,decision,3,3,backtest
+df5dac45fc585fb0,diIqR5OGgtg,es,1000,last_name,#UFCVegas113 Pelea Completa Bautista vs Mix,2025-06-07,Mario Bautista,Patchy Mix,decision,3,3,backtest
+d75b3d3c2b209b75,-Dkp5HBB9qw,en,1650,full_name,Kamaru Usman vs Joaquin Buckley | FULL FIGHT | UFC Oklahoma City,2025-06-14,Kamaru Usman,Joaquin Buckley,decision,5,5,backtest
+a1afc16e21d1a807,fMgVtMxusfw,en,969,full_name,Rafael Fiziev vs Ignacio Bahamondes | FULL FIGHT | UFC Baku,2025-06-21,Rafael Fiziev,Ignacio Bahamondes,decision,3,3,backtest
+1ea9ad3b6e1cba79,wqKDXVHkSvk,es,1010,last_name,#UFCPerth Pelea Gratis: Dariush vs Moicano,2025-06-28,Beneil Dariush,Renato Moicano,decision,3,3,backtest
+2f523b757f7f33a2,CXv0za9tuAA,en,260,full_name,KNEE KNOCKOUT 🤬 | Jose Delgado vs Hyder Amil | FULL FIGHT | Noche UFC,2025-06-28,Hyder Amil,Jose Delgado,ko_tko,1,3,backtest
+7a64d63e12618ba7,aPA6kHYSRrg,en,343,full_name,Ilia Topuria vs Charles Oliveira | FULL FIGHT,2025-06-28,Ilia Topuria,Charles Oliveira,ko_tko,1,5,backtest
+8308464729ea7c40,ZhYwVW8-oiE,es,927,last_name,#UFC323 Pelea Gratis: Pantoja vs France,2025-06-28,Alexandre Pantoja,Kai Kara-France,submission,3,5,backtest
+f722b96ae6862843,nwO2UPz7p28,en,1034,full_name,Joshua Van vs Brandon Royval | FULL FIGHT | UFC 328,2025-06-28,Brandon Royval,Joshua Van,decision,3,3,backtest
+0adfc21045c02555,ilqIYT6U15I,es,451,last_name,#UFCWhiteHouse Pelea Gratis: Lewis vs. Teixeira,2025-07-12,Derrick Lewis,Tallison Teixeira,ko_tko,1,5,backtest
+f368475c366c6d85,OL3odi8Wxg4,es,965,last_name,#UFCVegas110 Pelea Gratis: Garcia vs Kattar,2025-07-12,Calvin Kattar,Steve Garcia,decision,3,3,backtest
+8e1feda9141602f1,YfUVfpEv1Dg,es,962,last_name,#UFCVancouver Pelea Gratis: Allen vs. Vettori,2025-07-19,Marvin Vettori,Brendan Allen,decision,3,3,backtest
+d7507e2741fd4d05,1sohmZFeCY4,en,1708,full_name,Max Holloway vs Dustin Poirier 3 | FULL FIGHT | UFC 329,2025-07-19,Max Holloway,Dustin Poirier,decision,5,5,backtest
+6b8be0ee3e569ad2,G__hs9JwJWU,es,1680,last_name,#UFCVancouver Pelea Gratis: De Ridder vs Whittaker,2025-07-26,Robert Whittaker,Reinier de Ridder,decision,5,5,backtest
+77f960d82cda0b76,FUPftNhKbJo,es,484,last_name,#UFCAbuDhabi Pelea Gratis: Guskov vs Krylov,2025-07-26,Nikita Krylov,Bogdan Guskov,ko_tko,1,3,backtest
+d4d4ee045b0ca695,1xytsBngZpg,es,959,last_name,#UFC323 Pelea Gratis: Yan vs McGhee,2025-07-26,Petr Yan,Marcus McGhee,decision,3,3,backtest
+878941394f9e3538,QuF1rwq1jy8,es,1116,last_name,#UFC330 Free Fight: Ribovics vs Brener,2025-08-02,Elves Brener,Esteban Ribovics,decision,3,3,backtest
+12cedec11b37ddc0,P1Yl0iKipxs,en,1713,full_name,Khamzat Chimaev vs Dricus Du Plessis | FULL FIGHT | UFC 328,2025-08-16,Dricus Du Plessis,Khamzat Chimaev,decision,5,5,backtest
+42585ce706c086de,CyFcUA5d27o,es,428,last_name,VeChain #UFC322 Pelea Gratis: Prates vs Neal,2025-08-16,Geoff Neal,Carlos Prates,ko_tko,1,3,backtest
+58080e8989927500,AaJz4fFDbi8,es,1610,last_name,#UFCVegas116 Pelea Gratis: Sterling vs Ortega,2025-08-23,Brian Ortega,Aljamain Sterling,decision,5,5,backtest
+114d2f6fcd3f6f00,72gc53cv9BU,es,1117,last_name,#NocheUFC Free Fight: Gastelum vs. Stoltzfus,2025-09-13,Kelvin Gastelum,Dustin Stoltzfus,decision,3,3,backtest
+8a884a7930d75ca9,Moe2EAaqsrs,es,438,full_name,#UFCMexico Pelea Gratis: Santiago Luna vs Quang Le,2025-09-13,Santiago Luna,Quang Le,ko_tko,1,3,backtest
+944b929130b23c2a,Ykwu9pbL_ko,es,1103,last_name,#UFCFightNight Free Fight: Martinez vs. Font,2025-09-13,Rob Font,David Martinez,decision,3,3,backtest
+de1a3734be60e6a1,0FlMvfWELZ8,en,790,full_name,Diego Lopes vs Jean Silva | FULL FIGHT | UFC 325,2025-09-13,Diego Lopes,Jean Silva,ko_tko,2,5,backtest
+a3ee907c77544cde,9Oco_8WGc88,es,576,last_name,#UFC327 Pelea Gratis: Ulberg vs. Reyes,2025-09-27,Carlos Ulberg,Dominick Reyes,ko_tko,1,5,backtest
+0de1ef0b9f3a79c0,34KiUn8cRG8,en,569,full_name,Alex Pereira vs Magomed Ankalaev 2 | FULL FIGHT | UFC Classics,2025-10-04,Magomed Ankalaev,Alex Pereira,ko_tko,1,5,backtest
+2560ea97b2cce4ef,KiBdlvdQa0s,es,1052,last_name,#UFC327 Pelea Gratis: Prochazka vs. Rountree,2025-10-04,Jiri Prochazka,Khalil Rountree Jr.,ko_tko,3,3,backtest
+79865287be90e4be,aBfDieDjX8Y,es,660,last_name,#UFC326 Pelea Gratis: Oliveira vs. Gamrot,2025-10-11,Charles Oliveira,Mateusz Gamrot,submission,2,5,backtest
+857d274e47aa8c4e,HnnPPhcIBjQ,en,1003,full_name,Aiemann Zahabi vs Marlon Vera | FULL FIGHT | UFC Freedom 250,2025-10-18,Marlon Vera,Aiemann Zahabi,decision,3,3,backtest
+d61373d9fdf01a12,GBr6_Al98tg,en,1383,full_name,Brendan Allen vs Reinier de Ridder | FULL FIGHT | UFC Vegas 122,2025-10-18,Reinier de Ridder,Brendan Allen,ko_tko,4,5,backtest
+7d3da3c4153717de,shL7SIgFsv8,es,1686,last_name,#UFC330 Pelea Gratis: Dern vs Jandiroba II,2025-10-25,Virna Jandiroba,Mackenzie Dern,decision,5,5,backtest
+747d922b329b7f30,PcrgLm758JU,en,500,full_name,Steve Garcia vs David Onama | FULL FIGHT | UFC Freedom 250,2025-11-01,Steve Garcia,David Onama,ko_tko,1,5,backtest
+9d9390b550d77e06,KHIcHq0ZGPI,es,660,last_name,#UFCNight Free Fight: Cortes Acosta vs. Delija,2025-11-01,Waldo Cortes Acosta,Ante Delija,ko_tko,1,3,backtest
+ac4343150638b635,Ahb6P7DViFI,en,614,full_name,BRUTAL KNOCKOUT | Christian Leroy Duncan vs Marco Tulio | FULL FIGHT,2025-11-08,Christian Leroy Duncan,Marco Tulio,ko_tko,2,3,backtest
+292b83afa418635f,ZH3sb_--GHA,en,887,full_name,Bo Nickal vs Rodolfo Vieira | FULL FIGHT | UFC Freedom 250,2025-11-15,Bo Nickal,Rodolfo Vieira,ko_tko,3,3,backtest
+3c60884853766487,N86epPb_HpA,en,551,full_name,NASTY KNOCKOUT | Carlos Prates vs Leon Edwards | FULL FIGHT | UFC Perth,2025-11-15,Leon Edwards,Carlos Prates,ko_tko,2,3,backtest
+856f6ee049373843,gJUgS7TyNwk,en,1705,full_name,Islam Makhachev vs Jack Della Maddalena | FULL FIGHT | UFC 330,2025-11-15,Jack Della Maddalena,Islam Makhachev,decision,5,5,backtest
+9bbdc2a2ab334541,W6Row8U6OzQ,en,267,full_name,Kyle Daukaus vs Gerald Meerschaert | FULL FIGHT | UFC Freedom 250,2025-11-15,Kyle Daukaus,Gerald Meerschaert,submission,1,3,backtest
+5f5b626e67529056,0re18oQPShU,en,636,full_name,Arman Tsarukyan vs Dan Hooker | FULL FIGHT | Crypto.com UFC 331,2025-11-22,Arman Tsarukyan,Dan Hooker,submission,2,5,backtest
+b2218930b982d9b6,VAUmgZ7dZCc,en,1163,full_name,Ian Machado Garry vs Belal Muhammad | FULL FIGHT | UFC 330,2025-11-22,Belal Muhammad,Ian Machado Garry,decision,3,3,backtest
+1dc29f4c6fcdd356,a4Q81kbvOXk,en,1135,full_name,Payton Talbott vs Henry Cejudo | FULL FIGHT | UFC 332,2025-12-06,Henry Cejudo,Payton Talbott,decision,3,3,backtest
+b3d2ac2244e4f791,W-Bo-yiSUP8,es,366,last_name,#UFCVegas115 Pelea Gratis: Duncan vs. McKinney,2025-12-06,Terrance McKinney,Chris Duncan,submission,1,3,backtest
+c797b58d85c840a4,pYzslbGkLrs,es,292,last_name,#UFCBaku Pelea Gratis: Torres vs. Dawson,2025-12-06,Grant Dawson,Manuel Torres,ko_tko,1,3,backtest
+fbbb9e72900b71f5,bmSxou1nzg0,en,580,full_name,Tatsuro Taira vs Brandon Moreno | FULL FIGHT | UFC 327,2025-12-06,Brandon Moreno,Tatsuro Taira,ko_tko,2,3,backtest
+007e8e0d4a39d82c,oflDi1pCvyo,en,1008,full_name,Sean O'Malley vs Song Yadong | FULL FIGHT | UFC Freedom 250,2026-01-24,Sean O'Malley,Song Yadong,decision,3,3,backtest
+836a188a90e479a5,LmdnDSV66dE,en,976,full_name,Jean Silva vs Arnold Allen | FULL FIGHT | Noche UFC,2026-01-24,Arnold Allen,Jean Silva,decision,3,3,backtest
+d63c9aa4f4873001,ZejN0UzIfKE,en,939,full_name,Natalia Silva vs Rose Namajunas | FULL FIGHT | UFC 332,2026-01-24,Natalia Silva,Rose Namajunas,decision,3,3,backtest
+d93ee3860196c4ae,Q_ogeCc0AV4,es,683,last_name,#NocheUFC Pelea Gratis: Cortes Acosta vs. Lewis,2026-01-24,Waldo Cortes Acosta,Derrick Lewis,ko_tko,2,3,backtest
+fa4b3f5ce8055921,zzkPye_OuYo,en,1713,full_name,Justin Gaethje vs Paddy Pimblett | FULL FIGHT | UFC Freedom 250,2026-01-24,Justin Gaethje,Paddy Pimblett,decision,5,5,backtest
+57d7a683b85bb87b,vi60whbGWmM,en,702,full_name,Mauricio Ruffy vs Rafael Fiziev | FULL FIGHT | UFC Freedom 250,2026-01-31,Rafael Fiziev,Mauricio Ruffy,ko_tko,2,3,backtest
+a7ae8f6eb5fc3a79,yaaHIM5e6CI,en,709,full_name,Benoit Saint-Denis vs Dan Hooker | FULL FIGHT | UFC 329,2026-01-31,Dan Hooker,Benoit Saint Denis,ko_tko,2,3,backtest
+b06b43670238c2d8,Wn6Q1xnIW0w,en,1670,full_name,Alexander Volkanovski vs Diego Lopes 2 | FULL FIGHT | UFC 333,2026-01-31,Alexander Volkanovski,Diego Lopes,decision,5,5,backtest
+8d740c844353ae0e,kQ8NRlPTML0,en,907,full_name,Sean Strickland vs Anthony Hernandez | FULL FIGHT | UFC 328,2026-02-21,Sean Strickland,Anthony Hernandez,ko_tko,3,5,backtest
+dc6f6c8228390ebb,5IaFFbJw7cM,es,519,last_name,#UFCVegas117 Pelea Gratis: Costa vs. Ige,2026-02-21,Dan Ige,Melquizael Costa,ko_tko,1,3,backtest
+dd12bf51c5ed7f1e,43_Kq9EYL8Q,en,337,full_name,KNOCKED OUT COLD | Uroš Medić vs Geoff Neal | FULL FIGHT,2026-02-21,Geoff Neal,Uros Medic,ko_tko,1,3,backtest
+44d58943ac8e47e1,7KX3HHBGhbY,es,1219,last_name,#UFCFightNight Free Fight: Tarin vs. Kareckaite,2026-02-28,Regina Tarin,Ernesta Kareckaite,decision,3,3,backtest
+6154ee95d3f4fc32,82eKd7QUOYM,es,616,last_name,#UFCBaku Pelea Gratis: Reyes vs. Andrade,2026-02-28,Douglas Silva de Andrade,Javier Reyes,ko_tko,1,3,backtest
+81f3d28d30d17378,4jCfhpKS4Wg,en,722,full_name,King Green vs Daniel Zellhuber | Full Fight,2026-02-28,Daniel Zellhuber,King Green,ko_tko,2,3,backtest
+6a4738656c493ee9,wP3Xm2kYwjk,en,232,full_name,INSANE KNOCKOUT | Gregory Rodrigues vs Brunno Ferreira 2 | FULL FIGHT,2026-03-07,Gregory Rodrigues,Brunno Ferreira,ko_tko,1,3,backtest
+3b7b771b9578383d,bdcFomiwoRU,es,1275,last_name,#UFC330 Pelea Gratis: Robertson vs Lemos,2026-03-14,Amanda Lemos,Gillian Robertson,decision,3,3,backtest
+8bee5192baec71d8,fj31VqWrlqg,es,1111,last_name,#NocheUFC Free Fight: Delgado vs Fili,2026-03-14,Andre Fili,Jose Delgado,decision,3,3,backtest
+9a0ecee6e8ca173f,CwQelNxSYoQ,en,451,full_name,Alexa Grasso vs Maycee Barber | Full Fight,2026-03-28,Alexa Grasso,Maycee Barber,ko_tko,1,3,backtest
+c27bec45d5a29a2c,-41lOqmirMA,es,620,last_name,#UFCFightNight Free Fight: McMillen vs Zecchini,2026-04-04,Tommy McMillen,Manolo Zecchini,ko_tko,1,3,backtest
+62b5ce408c150fa8,1UvtIoOk6N8,en,712,full_name,Mateusz Gamrot vs Esteban Ribovics | FULL FIGHT | UFC Vegas 120,2026-04-11,Mateusz Gamrot,Esteban Ribovics,submission,2,3,backtest
+903552edaba48f4a,-QANVeelqyc,en,1106,full_name,Josh Hokit vs Curtis Blaydes | FULL FIGHT | UFC Freedom 250,2026-04-11,Curtis Blaydes,Josh Hokit,decision,3,3,backtest
+84951374e4cdc679,n3TSfUrKZ0E,es,1108,last_name,#UFCNight Free Fight: Garcia vs Hernandez,2026-04-25,Rafa Garcia,Alexander Hernandez,decision,3,3,backtest
+5c7c38dece435cde,CB72KoTVHvY,en,288,full_name,Quillan Salkilld vs Beneil Dariush | FULL FIGHT | UFC Vegas 120,2026-05-02,Beneil Dariush,Quillan Salkilld,ko_tko,1,3,backtest
+423f32dd018ac218,39dMa3RhavM,en,628,full_name,Song Yadong vs Deiveson Figueiredo | FULL FIGHT | UFC Shanghai,2026-05-30,Song Yadong,Deiveson Figueiredo,submission,2,5,backtest
+20d74ed23d3e9b3a,Oad0G0U5tvs,es,541,last_name,#NocheUFC Pelea Gratis: Chairez vs Silva,2026-06-06,Bruno Silva,Edgar Chairez,submission,1,3,backtest
+419fff06f338f5c6,r7tBPopcXoc,en,963,full_name,Brendan Allen vs Edmen Shahbazyan  | FULL FIGHT | UFC Vegas 122,2026-06-06,Brendan Allen,Edmen Shahbazyan,decision,3,3,backtest
+9a9b30b3165b62e4,6kJcliSS8-U,en,527,full_name,Mauricio Ruffy vs Michael Chandler | FULL FIGHT | Crypto.com UFC 331,2026-06-14,Mauricio Ruffy,Michael Chandler,ko_tko,1,3,backtest
+a26ea74f2e908842,aGNBapYb7rM,en,587,full_name,King Green vs Terrance McKinney | Full Fight,2026-07-11,King Green,Terrance McKinney,ko_tko,1,3,backtest
+e84c3f1f9a33fa90,A09GMoVm9S8,en,1092,full_name,Wang Cong vs Tracy Cortez | FULL FIGHT | UFC 332,2026-07-11,Tracy Cortez,Wang Cong,decision,3,3,backtest
+3bd159c1bed14700,Ky4CacuBJ8E,es,1127,last_name,#UFCFightNight Free Fight: Delgado vs. Bashi,2026-07-18,Austin Bashi,Jose Delgado,decision,3,3,backtest
+4eff5a845db17572,MDn9dxHqM48,en,968,full_name,Christian Leroy Duncan vs Jared Cannonier | FULL FIGHT | UFC Vegas 122,2026-07-18,Jared Cannonier,Christian Leroy Duncan,decision,3,3,backtest
+c64c6ba6eb1e1d06,dNT72Z_8UM4,es,1346,last_name,#UFCNight Free Fight: McMillen vs. Montes,2026-07-18,Tommy McMillen,Alberto Montes,ko_tko,3,3,backtest
+2c9ddc75869894c5,yz6E5UFWs4k,en,944,full_name,Chuck Liddell vs Wanderlei Silva | FULL FIGHT | UFC Classics,2007-12-29,Chuck Liddell,Wanderlei Silva,decision,3,3,train
+c5e0e4ee11903076,ONurh1UOQHg,en,1357,full_name,UFC Debut: Jon Jones vs Andre Gusmao | Free Fight,2008-08-09,Jon Jones,Andre Gusmao,decision,3,3,train
+8d12287f672cabd8,tvovnBdRcxo,en,1677,full_name,Georges St-Pierre vs Carlos Condit | FULL FIGHT | UFC Classics,2012-11-17,Georges St-Pierre,Carlos Condit,decision,5,5,train
+bc72dac46f0383f1,P65mAfnAFhk,en,1633,full_name,Benson Henderson vs Nate Diaz | FULL FIGHT | UFC Classics,2012-12-08,Benson Henderson,Nate Diaz,decision,5,5,train
+e5e3c3a055df3016,MB715WENxys,en,1707,full_name,Georges St-Pierre vs Nick Diaz | FULL FIGHT | UFC Classics,2013-03-16,Georges St-Pierre,Nick Diaz,decision,5,5,train
+5d839e4eda09d6e4,JAVUsC9iV9E,en,983,full_name,Conor McGregor vs Max Holloway 1 | FULL FIGHT | UFC 329,2013-08-17,Conor McGregor,Max Holloway,decision,3,3,train
+cdf58f62e289efec,xAF1674POQY,en,1655,full_name,Johny Hendricks vs Robbie Lawler 1 | FULL FIGHT | UFC Classics,2014-03-15,Johny Hendricks,Robbie Lawler,decision,5,5,train
+9d1722fb8b83a92a,pVpJwya8GGk,en,973,full_name,Khabib Nurmagomedov vs Rafael dos Anjos | FULL FIGHT,2014-04-19,Rafael Dos Anjos,Khabib Nurmagomedov,decision,3,3,train
+f966ed41316504b9,tQgA4UJt9jA,en,1698,full_name,"Free Fight: Chris Weidman vs Lyoto Machida | UFC 175, 2014",2014-07-05,Chris Weidman,Lyoto Machida,decision,5,5,train
+7099374e91f9283b,K63PJBKuA4U,en,1592,full_name,UFC Classic: José Aldo vs Chad Mendes 2 | FULL FIGHT,2014-10-25,Jose Aldo,Chad Mendes,decision,5,5,train
+383f0de18e7ab9c5,5aSmtpzGPHo,en,1275,full_name,UFC Debut: Henry Cejudo vs Dustin Kimura | Free Fight,2014-12-13,Henry Cejudo,Dustin Kimura,decision,3,3,train
+2f0bfdc3c325662d,4OMEC0NvNzw,es,1025,last_name,#UFC286 Pelea Gratis: Usman vs Edwards 1,2015-12-19,Kamaru Usman,Leon Edwards,decision,3,3,train
+f079cb2db8dbbf04,KzgArfCZ3hU,en,1742,full_name,Robbie Lawler vs Carlos Condit | FULL FIGHT,2016-01-02,Robbie Lawler,Carlos Condit,decision,5,5,train
+c4938baf92d2dc31,n_KzCRNlcjA,en,1674,full_name,Dominick Cruz vs TJ Dillashaw | FULL FIGHT | UFC Classics,2016-01-17,TJ Dillashaw,Dominick Cruz,decision,5,5,train
+0e9091311ca565ce,EUKi2pmD6B4,en,1889,full_name,Michael Bisping vs Anderson Silva | FULL FIGHT | UFC Classics,2016-02-27,Anderson Silva,Michael Bisping,decision,5,5,train
+6ab9d2d334f613c8,cINJim4gWN4,en,1686,full_name,"Free Fight: Joanna Jedrzejczyk vs Claudia Gadelha 2 | TUF 23 Finale, 2016",2016-07-08,Joanna Jedrzejczyk,Claudia Gadelha,decision,5,5,train
+648396cc751c730d,W9jPiCO35wk,en,1709,full_name,Conor McGregor vs Nate Diaz 2 | FULL FIGHT,2016-08-20,Nate Diaz,Conor McGregor,decision,5,5,train
+9220acccebf14a46,PzrI9PY8gw4,en,1633,full_name,Tony Ferguson vs Rafael dos Anjos | FULL FIGHT | UFC Classics,2016-11-05,Rafael Dos Anjos,Tony Ferguson,decision,5,5,train
+5f0aa841c21f7d30,ZEdSfXwwA6w,en,1056,last_name,Cub Swanson vs Doo-ho Choi | HALL OF FAME FULL FIGHT  🏆 | UFC Classics,2016-12-10,Cub Swanson,Dooho Choi,decision,3,3,train
+cb16346d93746ebc,HvSO0kfcv90,es,1873,last_name,#UFC289 Pelea Gratis: Nunes vs Shevchenko 2,2017-09-09,Amanda Nunes,Valentina Shevchenko,decision,5,5,train
+49b47b5b5f15c7c0,KNV_A9_9dLg,es,1028,last_name,#UFC290 Pelea Gratis: Pantoja vs Moreno,2018-05-19,Brandon Moreno,Alexandre Pantoja,decision,3,3,train
+4eb91cfc892a108e,Skv1dKPwdiY,es,999,last_name,#UFC305 Pelea Gratis: Adesanya vs. Silva,2019-02-09,Israel Adesanya,Anderson Silva,decision,3,3,train
+87126427cfcaee52,zjE-7oX1lIQ,es,1727,last_name,#UFC318 Pelea Gratis: Poirier vs Holloway 2,2019-04-13,Max Holloway,Dustin Poirier,decision,5,5,train
+9bfda7c26578aaac,J19ORjYOehE,en,1610,full_name,Israel Adesanya vs Kelvin Gastelum | FULL FIGHT | 2025 Hall of Fame Inductee,2019-04-13,Kelvin Gastelum,Israel Adesanya,decision,5,5,train
+103a7d8c4f17714b,_-dxHXd9B2Y,en,963,full_name,Islam Makhachev vs Arman Tsarukyan | FULL FIGHT | UFC Classics,2019-04-20,Islam Makhachev,Arman Tsarukyan,decision,3,3,train
+a4446299c1f85d74,A2VbU_bmS-Y,es,1098,last_name,#NocheUFC Pelea Gratis: Grasso vs Kowalkiewicz,2019-06-08,Karolina Kowalkiewicz,Alexa Grasso,decision,3,3,train
+e139628170777bef,B59kaP3du6A,es,1611,full_name,#UFCTampa Pelea Completa: Colby Covington vs. Robbie Lawler,2019-08-03,Colby Covington,Robbie Lawler,decision,5,5,train
+7feadf01c5920285,8MwUEqpq9Ms,es,1034,last_name,#UFCVegas78 Pelea Gratis: Luque vs Perry,2019-08-10,Vicente Luque,Mike Perry,decision,3,3,train
+3e16a71836e85212,mQCvriuwRDo,en,935,full_name,UFC Classic: Yoel Romero vs Paulo Costa | FULL FIGHT,2019-08-17,Yoel Romero,Paulo Costa,decision,3,3,train
+cf0a6466b762c668,i_AL3LLUnHY,en,1728,full_name,Zhang Weili vs Joanna Jędrzejczyk 1 | FULL FIGHT | UFC Classics,2020-03-07,Zhang Weili,Joanna Jedrzejczyk,decision,5,5,train
+e9eab0fa03eecd9b,64eTWP_STxw,es,1565,last_name,#UFCWinnipeg Pelea Gratis: Burns vs Woodley,2020-05-30,Tyron Woodley,Gilbert Burns,decision,5,5,train
+f8dd1e75978a3957,m3N1WuErSlg,en,1702,full_name,Dustin Poirier vs Dan Hooker | FULL FIGHT | UFC Classics,2020-06-27,Dustin Poirier,Dan Hooker,decision,5,5,train
+94b1596c6ff9a25d,rXVF_mTnTbc,es,1758,last_name,#UFC276 Pelea Gratis: Volkanovski vs Holloway 2,2020-07-11,Alexander Volkanovski,Max Holloway,decision,5,5,train
+e16f42a666e163d8,kz211Dyi9g8,es,1133,last_name,#UFC274 Pelea Gratis: Namajunas vs. Andrade 2,2020-07-11,Jessica Andrade,Rose Namajunas,decision,3,3,train
+1ff4586752ee8a93,o-zEJ4seEHY,es,977,last_name,#UFC308 Pelea Completa: Rakic vs Smith,2020-08-29,Anthony Smith,Aleksandar Rakic,decision,3,3,train
+0005e00b07cee542,ui7km8rLkX8,es,1649,last_name,#UFCVegas55 Pelea Gratis: Holm vs Aldana,2020-10-03,Holly Holm,Irene Aldana,decision,5,5,train
+6ac3d588f9630f0a,ag2DmZQO7MM,en,1029,full_name,Raoni Barcelos vs Khalid Taha | FULL FIGHT | UFC Vegas 121,2020-11-07,Raoni Barcelos,Khalid Taha,decision,3,3,train
+27200d53ba9020b8,0NS6kJB_S0s,es,1094,last_name,#UFC321 Pelea Gratis: Dern vs Jandiroba 1,2020-12-12,Mackenzie Dern,Virna Jandiroba,decision,3,3,train
+39d188fa9b95d550,SlLZR-pd7D8,es,420,full_name,#UFC310 Pelea Gratis: Vicente Luque VS. Tyron Woodley,2021-03-27,Tyron Woodley,Vicente Luque,submission,1,3,train
+6a5eb525331fa1fc,KdEJDVXtP4w,es,622,last_name,#UFCAtlanta Pelea Gratis Kamaru Usman vs Jorge Masvidal II,2021-04-24,Kamaru Usman,Jorge Masvidal,ko_tko,2,5,train
+394802bb096b403e,GyVCklFCQCo,es,723,last_name,#UFC275 Pelea Gratis: Prochazka vs Reyes,2021-05-01,Dominick Reyes,Jiri Prochazka,ko_tko,2,5,train
+fef29aa73bd5b907,Z-B99m_jqJs,es,661,last_name,#UFC289 Pelea Gratis: Oliveira vs Chandler,2021-05-15,Charles Oliveira,Michael Chandler,ko_tko,2,5,train
+2c0cddd12deb7450,iVxQ931_mDM,es,443,last_name,#UFCVegas56 Pelea Gratis: Rozenstruik vs Sakai,2021-06-05,Jairzinho Rozenstruik,Augusto Sakai,ko_tko,1,5,train
+f187c7ec92f43828,zhMsFVZ9vX8,es,335,last_name,#UFCVegas88 Pelea Gratis: Tybura vs Harris,2021-06-05,Walt Harris,Marcin Tybura,ko_tko,1,3,train
+0f51869f98afa6c0,Xqq2htxnCfE,es,960,last_name,#UFC277 Pelea Gratis Moreno vs. Figueiredo 2,2021-06-12,Deiveson Figueiredo,Brandon Moreno,submission,3,5,train
+214b268e4a92f950,HuYDJieZSQk,en,1805,full_name,UFC APEX Banger: TJ Dillashaw vs Cory Sandhagen | FREE FIGHT,2021-07-24,Cory Sandhagen,TJ Dillashaw,decision,5,5,train
+8fc238e84c4624a7,X82ClCsaAKs,en,407,full_name,UFC APEX Banger: Paddy Pimblett vs Luigi Vendramini | FREE FIGHT,2021-09-04,Paddy Pimblett,Luigi Vendramini,ko_tko,1,3,train
+b977ffcc6428046f,HeGIXG_Fml0,es,244,last_name,#UFCLondon Pelea Gratis: Aspinall vs Spivac,2021-09-04,Tom Aspinall,Serghei Spivac,ko_tko,1,3,train
+7233b2a56438d77a,inVogRDqpj8,es,1336,last_name,#UFC275 Pelea Gratis: Shevchenko vs Murphy,2021-09-25,Valentina Shevchenko,Lauren Murphy,ko_tko,4,5,train
+860be3cc82895177,g5p4FzZxrvY,es,1785,last_name,#UFCVegas104: Pelea Completa - Vettori vs Costa,2021-10-23,Paulo Costa,Marvin Vettori,decision,5,5,train
+999a0fad4c82148d,nvUeKjuxiOs,es,1102,last_name,#UFC286 Pelea Gratis: Gaethje vs Chandler,2021-11-06,Justin Gaethje,Michael Chandler,decision,3,3,train
+c634ed84212723ca,5GVSzEt8a7I,es,1052,last_name,#UFCVegas53 Pelea Gratis: Vera vs Edgar,2021-11-06,Frankie Edgar,Marlon Vera,ko_tko,3,3,train
+147e984aa34e3028,oEVI86BTaBE,es,1877,last_name,#UFC276 Pelea Gratis: Holloway vs Rodríguez,2021-11-13,Max Holloway,Yair Rodriguez,decision,5,5,train
+18f19b1422e8154b,nPTPkiRMye0,es,1695,last_name,UFC Vegas 55 Pelea Gratis: Vieira vs Tate,2021-11-20,Ketlen Vieira,Miesha Tate,decision,5,5,train
+bb15c0a2911043bd,wxW1GMfk3-o,es,395,last_name,#UFC275 Pelea Gratis: Santos vs Wood,2021-11-20,Joanne Wood,Taila Santos,submission,1,3,train
+a38648a1c190f9be,XQUcYqmSyL0,es,840,last_name,#UFC286 Pelea Gratis: Fiziev vs Riddell,2021-12-04,Brad Riddell,Rafael Fiziev,ko_tko,3,3,train
+0b633295d9e017a3,8pX-lTxYlKE,es,688,last_name,Pelea Completa: Juliana Peña vs Amanda Nunes1,2021-12-11,Amanda Nunes,Julianna Pena,submission,2,5,train
+795aa42785a46643,qmjZZSSWA5E,es,321,last_name,#UFC277 Pelea Gratis: Kara France vs Garbrandt,2021-12-11,Kai Kara-France,Cody Garbrandt,ko_tko,1,3,train
+b22eab3aa1522f40,clG3LV28bC0,es,777,last_name,#UFC317 Pelea Gratis: Oliveira vs. Poirier,2021-12-11,Charles Oliveira,Dustin Poirier,submission,3,5,train
+8b3b38167060b1d7,4baNJGdJBZM,es,976,last_name,#UFCVegas51 Pelea Gratis: Muhammad vs Thompson,2021-12-18,Stephen Thompson,Belal Muhammad,decision,3,3,train
+cddd3d4febe097f8,_3gKbsCRtEc,en,1660,full_name,Deiveson Figueiredo vs Brandon Moreno 3 | FULL FIGHT | UFC 332,2022-01-22,Brandon Moreno,Deiveson Figueiredo,decision,5,5,train
+18a1617ee7356352,-wo9ND7JJEc,es,744,last_name,#UFC276 Free Fight: Cannonier vs. Brunson,2022-02-12,Jared Cannonier,Derek Brunson,ko_tko,2,3,train
+bb42336d6417914c,R2XZlw3mhlo,es,513,last_name,#UFCVegas88 Pelea Gratis: Tuivasa vs Lewis,2022-02-12,Derrick Lewis,Tai Tuivasa,ko_tko,2,3,train
+ca8f73d038c4d6e7,jzAer0kvaHA,es,1748,last_name,#UFC276 Pelea Gratis: Adesanya vs Whittaker 2,2022-02-12,Israel Adesanya,Robert Whittaker,decision,5,5,train
+2f4d42e0b9696f71,HFozJmSOiiQ,es,280,last_name,#UFC280 Pelea Gratis: Makhachev vs. Green,2022-02-26,Islam Makhachev,King Green,ko_tko,1,5,train
+1b650c76387c0f4b,uVXc8Novf8A,es,326,last_name,#UFC285 Pelea Gratis: Grasso vs Wood,2022-03-26,Joanne Wood,Alexa Grasso,submission,1,3,train
+c4e866d9dd606faa,TcLv8NMb8WI,es,511,last_name,#UFCVegas71 Pelea Gratis: Blaydes vs Daukaus,2022-03-26,Curtis Blaydes,Chris Daukaus,ko_tko,2,5,train
+394b0347b0438622,xfsJG-ra4cg,es,1114,last_name,#UFC294 Pelea Gratis: Chimaev vs. Burns,2022-04-09,Gilbert Burns,Khamzat Chimaev,decision,3,3,train
+a2ebb5f86eb64f22,eed-e7O1MfE,en,532,full_name,Michael Chandler vs Tony Ferguson | FULL FIGHT | UFC Freedom 250,2022-05-07,Michael Chandler,Tony Ferguson,ko_tko,2,3,train
+1f5f59924b59408b,m378HC3Htlw,en,1620,full_name,Mateusz Gamrot vs Arman Tsarukyan | FULL FIGHT,2022-06-25,Arman Tsarukyan,Mateusz Gamrot,decision,5,5,train
+e57bfadb506e4f51,ZT9I0u_cWoI,es,517,last_name,#UFCVegas64: Pelea Gratis: Lemos vs Waterson-Gomez,2022-07-16,Michelle Waterson-Gomez,Amanda Lemos,submission,2,3,train
+1ff520024da5b3b2,W62Ypm4VqTI,es,190,last_name,#UFC280 Pelea Gratis: Krylov vs Gustafsson,2022-07-23,Nikita Krylov,Alexander Gustafsson,ko_tko,1,3,train
+058c2724dec1add1,1AMABXCSpF4,es,657,last_name,#UFCVegas84 Pelea Gratis: Ankalaev vs Smith,2022-07-30,Magomed Ankalaev,Anthony Smith,ko_tko,2,3,train
+a8bc6e005077bb0b,2vUkztyRGr4,es,1208,full_name,#UFCBaku Pelea Gratis: Thiago Santos vs Jamahal Hill,2022-08-06,Thiago Santos,Jamahal Hill,ko_tko,4,5,train
+11cc331fa40ede63,ajs1kEDWR-A,es,1145,last_name,#UFCAbuDhabi  Pelea Gratis: Chito Vera vs Dominick Cruz,2022-08-13,Marlon Vera,Dominick Cruz,ko_tko,4,5,train
+f70c817388602681,egNhnzfX6VU,es,1734,last_name,#UFC286 Pelea Gratis: Edwards vs. Usman 2,2022-08-20,Kamaru Usman,Leon Edwards,ko_tko,5,5,train
+810c9da07970c4a6,4uYDqtbVsVQ,es,1137,last_name,#UFCParis Pelea Gratis: Gane vs Tuivasa,2022-09-03,Ciryl Gane,Tai Tuivasa,ko_tko,3,5,train
+301f230c90c4bd7d,P5sReaaWEhg,es,405,last_name,UFC Charlotte PELEA GRATIS: Almeida vs Turkalj,2022-09-10,Jailton Almeida,Anton Turkalj,submission,1,3,train
+d869eaea38426f06,ZX-NXOzTTNQ,es,409,last_name,#UFCVegas84 Pelea Gratis: Walker vs Cutelaba,2022-09-10,Johnny Walker,Ion Cutelaba,submission,1,3,train
+904cf687d22bb486,3hm_ldMqyFw,es,1931,last_name,#NocheUFC Pelea Gratis: Grasso vs. Araujo,2022-10-15,Alexa Grasso,Viviane Araujo,decision,5,5,train
+523815acf1bb2420,EInrqZhDmrY,es,617,last_name,#UFC302 Pelea Gratis: Makhachev vs. Oliveira,2022-10-22,Charles Oliveira,Islam Makhachev,submission,2,5,train
+5c3c4bcc6c746ca0,135PnZFXmic,en,1104,full_name,Sean O'Malley vs Petr Yan | FULL FIGHT,2022-10-22,Petr Yan,Sean O'Malley,decision,3,3,train
+d325a1483d78ae75,4O8jKxpLd0s,en,753,full_name,Belal Muhammad vs Sean Brady | FULL FIGHT | UFC Vegas 118,2022-10-22,Belal Muhammad,Sean Brady,ko_tko,2,3,train
+1535fb6549fa8bab,63pSQ1Rb5d8,es,816,last_name,#UFCVegas80 Pelea Gratis: Dawson vs Madsen,2022-11-05,Grant Dawson,Mark Madsen,submission,3,3,train
+0c9faf26efe2cdcc,k3sePRccRrw,es,962,last_name,#UFCVegas73 Pelea Gratis: Hill vs Ducote,2022-12-03,Angela Hill,Emily Ducote,decision,3,3,train
+a419e6df765aa755,9yv28rKSYpY,en,1487,full_name,Stephen Thompson vs Kevin Holland | FULL FIGHT,2022-12-03,Stephen Thompson,Kevin Holland,ko_tko,4,5,train
+f17813d03fcd8e7a,yCk9Aq2fdGQ,es,610,last_name,#UFCVegas78 Free Fight: dos Anjos vs. Barberena,2022-12-03,Bryan Barberena,Rafael Dos Anjos,submission,2,3,train
+a346180c8b109469,uEEdITssFXs,es,588,last_name,#UFCVegas101 Pelea Gratis: Curtis vs Buckley,2022-12-10,Chris Curtis,Joaquin Buckley,ko_tko,2,3,train
+ecab8b8b36727b8d,5Jy-khrAUWQ,es,954,last_name,#UFC297 Pelea Gratis: Du Plessis vs Till,2022-12-10,Darren Till,Dricus Du Plessis,submission,3,3,train
+efc64d8aae5628c9,X7k1eTCC3_w,es,1113,last_name,#NocheUFC Pelea Gratis: Garcia vs. Maheshate,2022-12-17,Rafa Garcia,Maheshate,decision,3,3,train
+868c83e734dbbceb,zTHz8F7ORQo,es,1622,last_name,#UFCVegas76 Pelea Gratis: Strickland vs. Imavov,2023-01-14,Sean Strickland,Nassourdine Imavov,decision,5,5,train
+0462bcc27498f7c4,GPrzwbgg8yU,es,1278,last_name,#UFC290 Pelea Gratis: Moreno vs Figueiredo 4,2023-01-21,Deiveson Figueiredo,Brandon Moreno,ko_tko,3,5,train
+2d1ac675e6c1e6ea,s4B6eBBmYXc,es,483,full_name,#UFCShanghai Pelea Gratis: Johnny Walker vs Paul Craig,2023-01-21,Paul Craig,Johnny Walker,ko_tko,1,3,train
+2208b9f471a201d9,AOT4pqtAnrM,es,770,last_name,#UFC290 Pelea Gratis: Rodriguez vs Emmett,2023-02-11,Yair Rodriguez,Josh Emmett,submission,2,5,train
+256894b49303537b,Mbd_v78zsVc,en,1689,full_name,Islam Makhachev vs Alexander Volkanovski 1 | FULL FIGHT,2023-02-11,Islam Makhachev,Alexander Volkanovski,decision,5,5,train
+dcc3da324eb5f26c,Rs_TstWImHk,es,517,last_name,#UFCEdmonton Pelea completa: Blanchfield vs Andrade,2023-02-18,Jessica Andrade,Erin Blanchfield,submission,2,5,train
+2ba11e0bf32829d6,KLXUfitsCLo,es,1091,last_name,#UFCVegas82 Pelea Gratis: Allen vs Muniz,2023-02-25,Andre Muniz,Brendan Allen,submission,3,3,train
+636fd144716a3084,M4DE1TRJvns,es,508,full_name,Pelea Completa: Jon Jones vs Ciryl Gane,2023-03-04,Jon Jones,Ciryl Gane,submission,1,5,train
+a69afe4a88c0ca12,P0U_W35_cJw,es,1378,full_name,Pelea Completa: Alexa Grasso vs Valentina Shevchenko 1,2023-03-04,Valentina Shevchenko,Alexa Grasso,submission,4,5,train
+0ccd2593c88209e4,y6RxnkLDxqI,en,1620,full_name,Merab Dvalishvili vs Petr Yan 1 | FULL FIGHT | UFC 323,2023-03-11,Petr Yan,Merab Dvalishvili,decision,5,5,train
+53d6d5ad08ac0694,tYli6SdxsGE,es,1059,last_name,#UFCAustin Pelea Gratis Veronica Hardy vs. Julianna Miller,2023-03-18,Juliana Miller,Veronica Hardy,decision,3,3,train
+5e9c027fb24efc2b,pdkfQ9QY-nY,es,981,full_name,#UFCVegas104 Pelea Completa: Marvin Vettori VS Roman Dolidze #1,2023-03-18,Marvin Vettori,Roman Dolidze,decision,3,3,train
+90a83875e1d11238,OUlrjl-7QYU,es,1047,last_name,UFC 313 Pelea Completa: Gaethje vs Fiziev 1,2023-03-18,Justin Gaethje,Rafael Fiziev,decision,3,3,train
+fe143cb868adfded,dNFrMIFdI-0,es,789,last_name,#UFCSeattle Pelea Gratis: Adesanya vs. Pereira 2,2023-04-08,Alex Pereira,Israel Adesanya,ko_tko,2,5,train
+83c81018bb3aeebf,l9SUQY6Z19s,es,256,last_name,#UFCVegas92 Pelea Gratis: Barboza vs. Quarantillo,2023-04-15,Edson Barboza,Billy Quarantillo,ko_tko,1,3,train
+2b1ac5d8f98639bf,VOX6QoHpjug,es,1455,full_name,#UFCSeattle Pelea Completa: Song Yadong vs. Ricky Simón,2023-04-29,Song Yadong,Ricky Simon,ko_tko,5,5,train
+e3aad51099a23ba4,ye2gmhJa0xc,es,1617,full_name,#UFC310 Pelea Gratis: Aljamain Sterling vs Henry Cejudo,2023-05-06,Aljamain Sterling,Henry Cejudo,decision,5,5,train
+40e8bf8ce508c436,97DLP-U1F0I,es,482,last_name,#UFCRio Pelea Gratis: Oliveira vs. Dariush,2023-06-10,Charles Oliveira,Beneil Dariush,ko_tko,1,3,train
+175d9e1ac0725145,IKKyvtvDqRk,es,1628,last_name,#UFCVegas102 Pelea Completa Jared Cannonier VS. Marvin Vettori,2023-06-17,Marvin Vettori,Jared Cannonier,decision,5,5,train
+6c2199524d762b11,GUbjSH1HTg4,es,906,last_name,#UFCAustin Pelea Gratis: Tsarukyan vs Silva,2023-06-17,Arman Tsarukyan,Joaquim Silva,ko_tko,3,3,train
+07cb64236ae7aaea,ACmmXx_YpjI,es,650,last_name,#UFCSeattle Pelea Gratis: Barber vs Ribas,2023-06-24,Amanda Ribas,Maycee Barber,ko_tko,2,3,train
+f557405652165aa3,j2e_dDPSgZ4,es,900,last_name,#UFC297 Pelea Gratis: Strickland vs Magomedov,2023-07-01,Sean Strickland,Abus Magomedov,ko_tko,2,5,train
+1ffe6e8df6dbefd2,MlUYcuoYVQU,es,287,full_name,#UFC300 Pelea Gratis: Bo Nickal vs Val Woodburn,2023-07-08,Bo Nickal,Val Woodburn,ko_tko,1,3,train
+4b12a4b48755cd6b,FczWLCToWE0,es,1060,last_name,#UFC294 Pelea Gratis: Volkanovski vs. Rodriguez,2023-07-08,Alexander Volkanovski,Yair Rodriguez,ko_tko,3,5,train
+4ec5d9bd1442e6c1,AU9_XdqjTkc,es,640,last_name,#UFC297 Pelea Gratis: Du Plessis vs Whittaker,2023-07-08,Robert Whittaker,Dricus Du Plessis,ko_tko,2,3,train
+8104fe27bdc46914,HlLWw0TXkHk,es,719,last_name,#UFCVegas82 Pelea Gratis: Craig vs Muniz,2023-07-22,Paul Craig,Andre Muniz,ko_tko,2,3,train
+c27e33ee8ef53866,2UhTcnCRueY,es,722,last_name,#UFC300 Pelea Gratis: Gaethje vs Poirier 2,2023-07-29,Dustin Poirier,Justin Gaethje,ko_tko,2,5,train
+f1eca70738ca073e,zsqFEzTt7JU,en,1136,full_name,King Green vs Tony Ferguson | FULL FIGHT,2023-07-29,Tony Ferguson,King Green,submission,3,3,train
+ec2358459ffbe7de,J07KZbUoosQ,es,522,full_name,Pelea Completa: Tatiana Suárez vs. Jéssica Andrade,2023-08-05,Jessica Andrade,Tatiana Suarez,submission,2,3,train
+1be27d95bba03f17,y0rni83vzzI,es,950,last_name,#UFCVegas88 Pelea Gratis: Loosa vs McKee,2023-09-02,Ange Loosa,Rhys McKee,decision,3,3,train
+4eaf54ad3c82b6fa,GpI7O9Xdf9s,es,970,last_name,#UFCAtlanticCity Pelea Gratis: Fiorot vs Namajunas,2023-09-02,Manon Fiorot,Rose Namajunas,decision,3,3,train
+ea006bae605e2a6b,VIT91lzhQEs,en,671,full_name,Ciryl Gane vs Serghei Spivac | FULL FIGHT | UFC Freedom 250,2023-09-02,Ciryl Gane,Serghei Spivac,ko_tko,2,5,train
+7f16e7725245bb2d,EtBzF4qSrnc,es,1865,last_name,#UFC297 Pelea Gratis: Strickland vs Adesanya,2023-09-09,Israel Adesanya,Sean Strickland,decision,5,5,train
+a3d75cc363a6544b,OIi00xClU7Y,es,1033,last_name,Pelea Completa: Ulberg vs Jung,2023-09-09,Carlos Ulberg,Da Woon Jung,submission,3,3,train
+7a0813ec0fadc84e,Yp4ElgAq4jQ,es,714,last_name,#UFCVegas101 Pelea Gratis: Kopylov vs. Fremd,2023-09-16,Roman Kopylov,Josh Fremd,ko_tko,2,3,train
+bf647be41de365e4,Nfr9EaGntqY,es,660,last_name,#UFCVegas88 Pelea Gratis: Battle vs Fletcher,2023-09-23,Bryan Battle,AJ Fletcher,submission,2,3,train
+a74a8c1e0a49070d,bm5tED83rng,es,985,last_name,#UFCVegas83 Pelea Gratis: Gutierrez vs Alatengheili,2023-10-14,Chris Gutierrez,Alatengheili,decision,3,3,train
+f23e9729b2b73c27,-Ai-Qdew9wQ,en,1049,full_name,Khamzat Chimaev vs Kamaru Usman | FULL FIGHT | UFC 294,2023-10-21,Kamaru Usman,Khamzat Chimaev,decision,3,3,train
+128ab9aa4802c73f,5eA7xNFwdMQ,es,418,full_name,#UFC300 Pelea Gratis: Diego Lopes vs Pat Sabatini,2023-11-11,Diego Lopes,Pat Sabatini,ko_tko,1,3,train
+9fe98de1eac21f2e,XvUaIhHnwHM,es,269,last_name,#UFC299 Pelea Gratis: Saint Denis vs Frevola,2023-11-11,Matt Frevola,Benoit Saint Denis,ko_tko,1,3,train
+6997693d552600dd,CbW-NTDSqrg,es,1273,full_name,#UFCMexico Pelea Gratis: Ailin Perez vs Lucie Pudilova,2023-11-18,Lucie Pudilova,Ailin Perez,decision,3,3,train
+7990b6716a53b2cd,aMn5GUIOhkU,es,773,full_name,#UFCSeattle Pelea Completa: Brendan Allen vs. Paul Craig,2023-11-18,Brendan Allen,Paul Craig,submission,3,5,train
+84f6de7c99779e5f,hNUJkh8x_eU,es,443,last_name,#UFCVegas93 Pelea Gratis: Taira vs. Hernandez,2023-12-09,Tatsuro Taira,Carlos Hernandez,ko_tko,2,3,train
+3b21a9f48bac4a44,p3mu3jNGxJg,es,507,last_name,#UFCVegas105 Pelea Gratis: Emmett vs. Mitchell,2023-12-16,Josh Emmett,Bryce Mitchell,ko_tko,1,3,train
+f2b407019b2a5c15,TolNkpRBYnc,es,688,last_name,#UFC308 Pelea Completa: Ankalaev vs. Walker 2,2024-01-13,Magomed Ankalaev,Johnny Walker,ko_tko,2,5,train
+97817609ed46baa0,vu8V3yJ5X-w,es,1008,last_name,#UFCVegas100 Pelea Gratis: Magny vs. Malott,2024-01-20,Neil Magny,Mike Malott,ko_tko,3,3,train
+faf15b752fb8924c,CYiyIWA4gJs,es,1650,full_name,PELEA COMPLETA: Raquel Pennington vs Mayra Bueno-Silva,2024-01-20,Raquel Pennington,Mayra Bueno Silva,decision,5,5,train
+e7938bac3ec8b442,JmW1lvkqzvs,es,760,last_name,#UFCVegas102 Pelea Completa: Rodrigues VS Tavares,2024-02-10,Brad Tavares,Gregory Rodrigues,ko_tko,3,3,train
+9785420602b452f7,pYQUXExi7UA,es,968,full_name,Pelea Completa: Merab Dvalishvili vs Henry Cejudo,2024-02-17,Merab Dvalishvili,Henry Cejudo,decision,3,3,train
+bec3154a11df3299,qwXLe2R_GZc,es,693,last_name,#UFC308 Pelea Completa: Topuria vs Volkanovski,2024-02-17,Alexander Volkanovski,Ilia Topuria,ko_tko,2,5,train
+74f5cbecac011abb,7Kn-PVnb2qs,es,1627,last_name,Pelea Completa:  Brandon Moreno vs Royval 2,2024-02-24,Brandon Moreno,Brandon Royval,decision,5,5,train
+270edfb687c0d20c,XCHthhECt0k,es,1021,last_name,#UFCSaudiArabia - Pelea Completa: Michael 'Venom' Page vs. Kevin Holland,2024-03-09,Kevin Holland,Michael Page,decision,3,3,train
+33658a3ca932d15d,BpR7jGCuuUk,es,941,last_name,#UFCVegas107 Pelea Gratis Maycee Barber vs Katlyn Cerminara,2024-03-09,Katlyn Cerminara,Maycee Barber,decision,3,3,train
+6e73ebbd089aff5e,G4HksWLfGhE,es,610,last_name,#UFC302 Pelea Gratis: Poirier vs. Saint Denis,2024-03-09,Dustin Poirier,Benoit Saint Denis,ko_tko,2,5,train
+894c44c3d04aaf6f,OY_ISlQoCvI,en,1742,full_name,Sean O'Malley vs Marlon Vera 2 | FULL FIGHT | UFC 324,2024-03-09,Sean O'Malley,Marlon Vera,decision,5,5,train
+01f7c28804746979,9q2pcPN_QcM,es,1165,full_name,#UFC311 Pelea Completa: Arman Tsarukyan vs. Charles Oliveira,2024-04-13,Charles Oliveira,Arman Tsarukyan,decision,3,3,train
+18824fa5c15c212f,gF2Zktd4Sio,es,632,last_name,#UFCParis Pelea Gratis: Moicano vs Turner,2024-04-13,Jalin Turner,Renato Moicano,ko_tko,2,3,train
+cf5e8f98159c3971,DdgEbBpPD_4,es,1804,last_name,#UFC308 Pelea Completa: Holloway vs Gaethje,2024-04-13,Justin Gaethje,Max Holloway,ko_tko,5,5,train
+dae70ccdf9e7475e,Xevml1ZikYY,es,551,full_name,Pelea Completa: Jhonata Diniz vs Austen Lane,2024-04-27,Austen Lane,Jhonata Diniz,ko_tko,2,3,train
+2db0998b24c11ea0,6w7PBewENZs,es,571,last_name,Pelea Completa: Borralho vs Craig,2024-05-04,Paul Craig,Caio Borralho,ko_tko,2,3,train
+a8718a3419a11e15,AicGLLXK7so,es,493,last_name,#UFCKansas Pelea Gratis: Smith vs Petrino,2024-05-04,Anthony Smith,Vitor Petrino,submission,1,3,train
+6f0f84075fa1a4b0,Zc-I7yZ6wqU,es,842,last_name,Pelea Completa: Derrick Lewis vs Nascimento,2024-05-11,Derrick Lewis,Rodrigo Nascimento,ko_tko,3,5,train
+8d9bcbb48888a5a3,hkeBRT9w29g,es,187,last_name,#UFC332 Pelea Gratis: Ribovics vs. McKinney,2024-05-11,Terrance McKinney,Esteban Ribovics,ko_tko,1,3,train
+1a0031e2072f21b6,0Hv1ID74ynU,es,1546,full_name,#UFC311 Pelea Completa: Islam Makhachev vs. Dustin Poirier,2024-06-01,Islam Makhachev,Dustin Poirier,submission,5,5,train
+052f53e006b28132,jeP8N3hcctc,es,1180,last_name,#UFCParis Pelea Gratis: Imavov vs Cannonier,2024-06-08,Jared Cannonier,Nassourdine Imavov,ko_tko,4,5,train
+b34abcfe4c2e8a57,Li9Ge7oDxWM,en,558,full_name,Raul Rosas Jr vs Ricky Turcios | FULL FIGHT | UFC Vegas 121,2024-06-08,Raul Rosas Jr.,Ricky Turcios,submission,2,3,train
+7f14be4e45bca6bd,i8mBB08U-io,es,834,full_name,Pelea Completa: Tatsuro Taira vs Alex Perez,2024-06-15,Alex Perez,Tatsuro Taira,ko_tko,2,5,train
+9d5f562e0572058c,ezTCUQh4d_A,es,366,last_name,Pelea Completa: Oezdemir vs Walker,2024-06-22,Johnny Walker,Volkan Oezdemir,ko_tko,1,3,train
+cd3bb8a2824fbf22,63VGVo9l3X0,es,1099,full_name,#UFC310 Pelea Gratis: Alexander Volkov vs Sergei Pavlovich,2024-06-22,Sergei Pavlovich,Alexander Volkov,decision,3,3,train
+eba46dbf9cdd83c0,TeCABPL7SX8,es,298,last_name,#UFCAbuDhabi Pelea Gratis: Whittaker vs. Aliskerov,2024-06-22,Robert Whittaker,Ikram Aliskerov,ko_tko,1,5,train
+bca5d01f8775f852,aW8lSafHAYQ,en,493,full_name,Alex Pereira vs Jiří Procházka 2 | FULL FIGHT | UFC Freedom 250,2024-06-29,Alex Pereira,Jiri Prochazka,ko_tko,2,5,train
+ec434314c5438fc7,Qu11X9lvVyo,es,189,full_name,#UFC321 Pelea Gratis: Tom Aspinall vs Curtis Blaydes 2,2024-07-27,Tom Aspinall,Curtis Blaydes,ko_tko,1,5,train
+ec5163539a133f17,3eGSoCvMJWE,es,1735,last_name,#UFC315 Pelea Gratis: Muhammad vs Edwards,2024-07-27,Leon Edwards,Belal Muhammad,decision,5,5,train
+33655fd07cfbe034,03hLrU6s-Kk,en,1604,full_name,Umar Nurmagomedov vs Cory Sandhagen | FULL FIGHT | UFC Shanghai,2024-08-03,Cory Sandhagen,Umar Nurmagomedov,decision,5,5,train
+bb85e207eba236bc,SLD3EsDGvEI,es,954,last_name,Pelea Completa: Figueiredo vs Vera,2024-08-03,Marlon Vera,Deiveson Figueiredo,decision,3,3,train
+d0d74672150ddea3,n3VOG55ggp8,es,986,full_name,#UFCVegas101 Pelea Completa: Mackenzie Dern vs. Loopy Godinez,2024-08-03,Mackenzie Dern,Loopy Godinez,decision,3,3,train
+de767dd5216bcad9,A6SqlakijhA,es,918,full_name,Pelea completa: Joel Álvarez vs. Elves Brener,2024-08-03,Joel Alvarez,Elves Brener,ko_tko,3,3,train
+059f5cf0e9e37627,5f0IcEH5Wt4,es,1029,last_name,#UFCQatar Pelea Gratis: Hooker vs Gamrot,2024-08-17,Mateusz Gamrot,Dan Hooker,decision,3,3,train
+3c319d4659e6c8fd,xgQ-VaxVjB8,es,686,last_name,#UFCVegas100 Pelea Gratis: Prates vs. Jingliang,2024-08-17,Li Jingliang,Carlos Prates,ko_tko,2,3,train
+6c44af21414e4143,iJE9otJOQMM,en,1369,full_name,Dricus Du Plessis vs Israel Adesanya | FULL FIGHT | UFC Oklahoma City,2024-08-17,Dricus Du Plessis,Israel Adesanya,submission,4,5,train
+15805ae1eea3343e,QduiytND-7g,es,1654,last_name,#UFCParis Pelea Gratis Caio Borralho vs Jared Cannonier,2024-08-24,Jared Cannonier,Caio Borralho,decision,5,5,train
+ae50a1a655b1a8f6,rcwixdOlXK4,es,483,last_name,#UFCVegas106 Pelea Gratis: Morales vs Magny,2024-08-24,Neil Magny,Michael Morales,ko_tko,1,3,train
+2335e75ce63805b6,541ZCPdSdIU,es,1056,last_name,#NocheUFC Pelea Gratis: Lopes vs Ortega,2024-09-14,Brian Ortega,Diego Lopes,decision,3,3,train
+3146e5a47a922976,_wXXGezcmWo,es,1743,last_name,Pelea Completa: Dvalishvili vs O'Malley 1,2024-09-14,Sean O'Malley,Merab Dvalishvili,decision,5,5,train
+3733d100f7bd5590,eFqHxxFZFd0,es,430,last_name,#NocheUFC Pelea Gratis: Bahamondes vs. Torres,2024-09-14,Manuel Torres,Ignacio Bahamondes,ko_tko,1,3,train
+62ff1e5deb124ff5,k0fH3B9HQcM,es,991,full_name,#UFCSaudiArabia - Pelea Completa: Nassourdine Imavov vs. Brendan Allen,2024-09-28,Nassourdine Imavov,Brendan Allen,decision,3,3,train
+7ca4c91bab696b89,os2SVSVXWDA,en,921,full_name,Renato Moicano vs Benoît Saint Denis | FULL FIGHT | UFC Vegas 115,2024-09-28,Renato Moicano,Benoit Saint Denis,ko_tko,2,5,train
+5931cd9cf5da5f75,iCupPKjpAqM,es,495,last_name,#UFCVegas104: Pelea Completa -  Roman Dolidze VS Kevin Holland,2024-10-05,Roman Dolidze,Kevin Holland,ko_tko,1,3,train
+69bca5091b2a31f6,j6-DqJfHl_Y,es,886,last_name,#UFCTampa Pelea Completa: BUCKLEY vs THOMPSON,2024-10-05,Stephen Thompson,Joaquin Buckley,ko_tko,3,3,train
+8c5e06c71f392f33,6wU4grLracM,es,1427,last_name,Pelea Completa: Alex Pereira vs. Khalil Rountree,2024-10-05,Alex Pereira,Khalil Rountree Jr.,ko_tko,4,5,train
+998bde5639c61adb,hWagdO7F8r4,en,1630,full_name,Brandon Royval vs Tatsuro Taira | FULL FIGHT | UFC Vegas 112,2024-10-12,Brandon Royval,Tatsuro Taira,decision,5,5,train
+a2f2c64f9fb3fb1c,8WGYLzHURl4,en,1543,full_name,Anthony Hernandez vs Michel Pereira | FULL FIGHT | UFC Sacramento,2024-10-19,Anthony Hernandez,Michel Pereira,ko_tko,5,5,train
+c61923255389e67c,RFEXxj-LI2I,es,962,last_name,#UFCVegas103: Pelea Completa - Almabayev vs Nicolau,2024-10-19,Matheus Nicolau,Asu Almabayev,decision,3,3,train
+108434acbbd75d26,m8Lngrf6ijQ,en,812,full_name,Shara Magomedov vs Armen Petrosyan | FULL FIGHT | UFC Baku,2024-10-26,Shara Magomedov,Armen Petrosyan,ko_tko,2,3,train
+b8bf186f884678ea,yDRQ5MtX5y8,es,500,last_name,#UFC319 Pelea Gratis: Chimaev vs. Whittaker,2024-10-26,Robert Whittaker,Khamzat Chimaev,submission,1,5,train
+ebf7cea27b83c432,nGcK0ilhu9c,en,995,full_name,Ilia Topuria vs Max Holloway | FULL FIGHT,2024-10-26,Ilia Topuria,Max Holloway,ko_tko,3,5,train
+18729b11614406bf,lBhK7lGwQAU,es,1570,last_name,#UFCVegas107 Pelea Gratis Erin Blanchfield vs Rose Namajunas,2024-11-02,Erin Blanchfield,Rose Namajunas,decision,5,5,train
+2a930e2d7e1f87a9,OlBqI66U1cQ,es,939,last_name,#UFCAbuDhabi Pelea Gratis: McGhee vs Martinez,2024-11-16,Jonathan Martinez,Marcus McGhee,decision,3,3,train
+b35e47f2f58ef026,3QtmWgXrIIs,en,1063,full_name,Jon Jones vs Stipe Miocic | FULL FIGHT,2024-11-16,Jon Jones,Stipe Miocic,ko_tko,3,5,train
+56d2c00dfd391fcf,Ol_s2LTVwoo,es,339,last_name,#UFCKansas Pelea Gratis: Mingyang vs Diaz,2024-11-23,Zhang Mingyang,Ozzy Diaz,ko_tko,1,3,train
+f53573316a4f349f,2kvHCM-DY74,es,1577,last_name,#UFCAbuDhabi Pelea Gratis: Yan vs  Figueiredo,2024-11-23,Petr Yan,Deiveson Figueiredo,decision,5,5,train
+e761c5009c09b295,hdUvYM7B5hU,es,615,last_name,#UFC317 Pelea Gratis: Pantoja vs. Asakura,2024-12-07,Alexandre Pantoja,Kai Asakura,submission,2,5,train
+f706508c52f337a6,Icl8pAvfpgM,es,976,full_name,#UFC321 Pelea Gratis: Ciryl Gane vs Alexander Volkov 2,2024-12-07,Ciryl Gane,Alexander Volkov,decision,3,3,train
+00c6a2ef07ca51da,f3RXQgCx614,es,1042,last_name,#UFCAtlanta Pelea Gratis Joaquin Buckley vs Colby Covington,2024-12-14,Colby Covington,Joaquin Buckley,ko_tko,3,5,train
+1a635a5e4551e7d5,haL_EjK7rVo,es,1070,last_name,#UFCVegas103: Pelea Completa - Kape vs Silva,2024-12-14,Manel Kape,Bruno Silva,ko_tko,3,3,train
+f46308108eb9261a,Kq7zNJYf1hY,es,1059,last_name,#UFC321 Pelea Gratis: Dern vs. Ribas 2,2025-01-11,Mackenzie Dern,Amanda Ribas,submission,3,5,train
+340fcdcabc49f142,Bp73cH09f94,es,1299,full_name,#UFCMexico Pelea Completa: Ailin Perez vs Karol Rosa,2025-01-18,Karol Rosa,Ailin Perez,decision,3,3,train
+daef1691c7d6b1e4,vF9i3Q4jPus,es,446,last_name,VeChain #UFC322 Pelea Gratis: Makhachev vs Moicano,2025-01-18,Islam Makhachev,Renato Moicano,submission,1,5,train
+f39941b3743bf18c,VazxJSDXUs4,es,1718,last_name,Pelea Completa: Dvalishvili vs Nurmagomedov,2025-01-18,Merab Dvalishvili,Umar Nurmagomedov,decision,5,5,train
+70b8dca3addcf4de,u0oMtFo1sVk,es,1027,last_name,#UFCVegas113 Pelea Completa: Oliveira vs Nurmagomedov,2025-02-01,Said Nurmagomedov,Vinicius Oliveira,decision,3,3,train
+85e79748b75eb30e,A6f-435hi20,es,511,last_name,#UFCParis Pelea Gratis Nassourdine Imavov vs Israel Adesanya,2025-02-01,Israel Adesanya,Nassourdine Imavov,ko_tko,2,5,train
+03c2a836d033be8f,zL3T_s8JG2w,es,1725,last_name,VeVeChain #UFC322 Pelea Gratis: Weili vs Suarez,2025-02-08,Zhang Weili,Tatiana Suarez,decision,5,5,train
+365e2d891b98b86d,V85VXRDdLgU,es,1077,last_name,#UFC319 Pelea Completa: Cannonier vs. Rodrigues,2025-02-15,Jared Cannonier,Gregory Rodrigues,ko_tko,4,5,train
+c0d8a231d2f1d1af,anJOjUK0ey8,en,1000,full_name,Alonzo Menifield vs Julius Walker | FULL FIGHT | UFC Macau,2025-02-22,Alonzo Menifield,Julius Walker,decision,3,3,train
+231968c02cdfe65e,d-TlYk1FJ3U,es,416,last_name,#UFCParis Pelea Completa: Mauricio Ruffy vs Bobby Green,2025-03-08,King Green,Mauricio Ruffy,ko_tko,1,3,train
+9e05fe95a4fc63bc,dj0r8DKjJtE,en,1696,full_name,Magomed Ankalaev vs Alex Pereira | FULL FIGHT | UFC Abu Dhabi,2025-03-08,Alex Pereira,Magomed Ankalaev,decision,5,5,train
+a2f31cf3a28a7730,2LSLy-Pkh7Y,en,1045,full_name,Justin Gaethje vs Rafael Fiziev 2 | FULL FIGHT | UFC 324,2025-03-08,Justin Gaethje,Rafael Fiziev,decision,3,3,train
+a3cd6a65aaa9f104,tlYCMkpIzY8,es,482,full_name,#UFCBaku Pelea Gratis: Ignacio Bahamondes vs Jalin Turner,2025-03-08,Jalin Turner,Ignacio Bahamondes,submission,1,3,train
+36db86c39ed09997,EAVmlVj1nZ4,es,395,last_name,"#UFCVegas112 Pelea Completa: Kevin ""El Chino"" Vallejos vs. Choi",2025-03-15,SeungWoo Choi,Kevin Vallejos,ko_tko,1,3,train
+33e301872e2b5680,2snmQ63Mdlo,es,1939,last_name,#NocheUFC Pelea Gratis: Moreno vs. Erceg,2025-03-29,Brandon Moreno,Steve Erceg,decision,5,5,train
+55376d5c205fa844,horvJzn814A,es,481,last_name,#NocheUFC Pelea Gratis: Martinez vs. Oliveira,2025-03-29,David Martinez,Saimon Oliveira,ko_tko,1,3,train
+5ba7dd466e30169f,DDsrnqaSc60,es,1322,full_name,#UFCMexico Pelea Gratis: Kevin Borjas vs Ronaldo Rodriguez,2025-03-29,Ronaldo Rodriguez,Kevin Borjas,decision,3,3,train
+ab4a91a59c01d6b6,NFBG1_6bC6U,es,492,full_name,#UFCMexico Pelea Gratis: Edgar Chairez vs CJ Vergara,2025-03-29,Edgar Chairez,CJ Vergara,submission,1,3,train
+86a1be10255eea4e,RURlgnqs4As,es,1641,last_name,#UFC319 Pelea Gratis: Murphy vs Emmett,2025-04-05,Josh Emmett,Lerone Murphy,decision,5,5,train
+0eccebee160137b1,BuHjzb6_fcI,es,1014,last_name,#UFC321 Pelea Gratis: Jandiroba vs Xiaonan,2025-04-12,Yan Xiaonan,Virna Jandiroba,decision,3,3,train
+8c540eb4afe8c43e,9fMmIw0LakY,en,723,full_name,HE PUT HIM TO SLEEP | Jean Silva vs Bryce Mitchell | Full Fight,2025-04-12,Bryce Mitchell,Jean Silva,submission,2,3,train
+d05cb4c4135ce402,PCJBnCVlLQ0,en,996,full_name,Paddy Pimblett vs Michael Chandler | FULL FIGHT | UFC 324,2025-04-12,Michael Chandler,Paddy Pimblett,ko_tko,3,5,train
+4072abf0b0c179f2,QeB7zCB0Ems,es,945,last_name,#UFCVegas110 Pelea Gratis: Onama vs Chikadze,2025-04-26,Giga Chikadze,David Onama,decision,3,3,train
+633f4b5ec767769d,yruaaEGyxdg,en,1633,full_name,Ian Machado Garry vs Carlos Prates | FULL FIGHT,2025-04-26,Ian Machado Garry,Carlos Prates,decision,5,5,train
+a526a72ade275f46,cMTcU2gmOHw,es,455,full_name,#UFCShanghai Pelea Gratis: Zhang Mingyang vs Anthony Smith,2025-04-26,Anthony Smith,Zhang Mingyang,ko_tko,1,3,train
+380242601a2c5991,NbiQ-ks10lI,es,539,last_name,#UFC326 Pelea Gratis: De Ridder vs Nickal,2025-05-03,Reinier de Ridder,Bo Nickal,ko_tko,2,3,train

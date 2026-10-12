@@ -1,11 +1,13 @@
 import json
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from fightprob.edge.domain import (
+    SIMULATION_LABEL,
     Decision,
     ExperimentConfig,
     OrderStatus,
@@ -13,10 +15,16 @@ from fightprob.edge.domain import (
     ReasonCode,
 )
 from fightprob.edge.experiment import (
+    CorruptArtifact,
+    load_dataset,
+    read_artifact,
     run_experiment,
+    save_dataset,
     synthetic_dataset,
+    write_artifacts,
 )
 from fightprob.edge.ingest import normalise
+from fightprob.edge.report import render
 from fightprob.edge.synthetic import PRESETS, generate_dataset
 
 START = datetime(2026, 1, 5, 14, 30, tzinfo=UTC)
@@ -190,3 +198,58 @@ def test_golden_run_and_rerun_reproduce_the_same_numbers() -> None:
     assert metrics["net_simulated_pnl"] == (
         metrics["gross_simulated_pnl"] - metrics["modeled_fees"] - metrics["modeled_slippage"]
     )
+
+
+def test_datasets_and_artifacts_round_trip_and_tampering_is_detected(tmp_path: Path) -> None:
+    dataset = synthetic_dataset("partial_fill_and_leg_risk", 42, duration_seconds=20)
+    folder = save_dataset(dataset, tmp_path / "datasets")
+    loaded = load_dataset(folder)
+    assert loaded.quotes == dataset.quotes and loaded.ground_truth == dataset.ground_truth
+    assert loaded.manifest() == dataset.manifest()
+
+    run = run_experiment(loaded, ExperimentConfig(), with_sensitivity=True, with_holdout=True)
+    paths = write_artifacts(run, tmp_path / "runs", render(run))
+    summary = json.loads(read_artifact(paths["summary"].parent, "summary"))
+    assert summary["label"] == SIMULATION_LABEL
+    assert summary["dataset"]["sha256"] == dataset.sha256 and summary["dataset"]["seed"] == 42
+    assert summary["config"]["max_quantity"] == "10"
+    candidate_lines = paths["candidates"].read_text().splitlines()
+    assert candidate_lines[0] == f"# {SIMULATION_LABEL}"
+    flagged = [line for line in candidate_lines if ",COST_ADJUSTED_CANDIDATE," in line]
+    assert len(flagged) == summary["metrics"]["candidate_observations"]  # exports agree
+    assert len(paths["fills"].read_text().splitlines()) - 2 == len(run.result.fills)
+    assert summary["sensitivity"]["combinations_run"] == 26
+    free = summary["sensitivity"]["cost"][0]
+    assert (free["fee_scale"], free["slippage_bps_per_leg"]) == ("0", "0")
+    split = summary["holdout"]
+    assert split["development"]["quotes_replayed"] + split["holdout"]["quotes_replayed"] == 400
+    assert split["holdout"]["candidate_observations"] == 0  # the injection is in the early part
+
+    with pytest.raises(FileExistsError):
+        write_artifacts(run, tmp_path / "runs")  # a run is never overwritten
+    paths["fills"].write_text(paths["fills"].read_text().replace("BUY", "SELL"))
+    with pytest.raises(CorruptArtifact):
+        read_artifact(paths["fills"].parent, "fills")
+    quotes_file = folder / "quotes.jsonl"
+    quotes_file.write_text(quotes_file.read_text().replace("100.05", "100.06", 1))
+    with pytest.raises(CorruptArtifact):
+        load_dataset(folder)
+
+
+def test_report_labels_the_run_escapes_text_and_says_when_nothing_was_found() -> None:
+    found = run_experiment(
+        synthetic_dataset("brief_discrepancy", 42, duration_seconds=20),
+        ExperimentConfig(),
+        name="<script>alert(1)</script>",
+        with_sensitivity=True,
+        with_holdout=True,
+    )
+    page = render(found)
+    assert SIMULATION_LABEL in page and "<script>alert(1)</script>" not in page
+    assert "Net simulated P&amp;L" in page and "Known limitations" in page
+    assert page.count("<svg") == 2 and "Chronological hold-out" in page
+    assert "http://" not in page and "https://" not in page  # nothing is fetched
+
+    empty = render(run_experiment(synthetic_dataset("clean_market", 42), ExperimentConfig()))
+    assert "No cost-adjusted candidates were found" in empty and "No simulated fills" in empty
+    assert "<svg" not in empty  # an empty chart is not presented as a result

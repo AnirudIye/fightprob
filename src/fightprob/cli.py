@@ -19,6 +19,7 @@ from fightprob.data.profiles import attach_profiles
 from fightprob.data.sources import fetch_raw
 from fightprob.data.ufc_live import DEFAULT_LAST_EVENT, LiveFeed, crawl
 from fightprob.edge.cli import add_commands as add_edge_commands
+from fightprob.eval import outlier
 from fightprob.eval.baselines import score, strike_leader
 from fightprob.eval.checkpoints import build_checkpoints
 from fightprob.eval.market import (
@@ -27,9 +28,17 @@ from fightprob.eval.market import (
     blend,
     fit_anchor,
     market_column,
+    venue_column,
 )
 from fightprob.eval.metrics import accuracy, bootstrap_gap, correct, log_loss, summarise, surprise
+from fightprob.eval.venues import (
+    VENUES,
+    agreement,
+    all_agree,
+    attach_venue_prices,
+)
 from fightprob.markets import polymarket_tape
+from fightprob.markets.inplay import kalshi_prints, polymarket_prints
 from fightprob.markets.kalshi import KalshiPublic
 from fightprob.markets.polymarket import PolymarketPublic
 from fightprob.markets.tape import backfill_series, load_markets, load_trades, reconcile_volume
@@ -306,6 +315,31 @@ def _eval_market(args: argparse.Namespace) -> int:
     return 0
 
 
+def _venue_tapes(
+    args: argparse.Namespace,
+) -> tuple[dict[str, pl.DataFrame], dict[str, pl.DataFrame], pl.DataFrame, pl.DataFrame]:
+    """Both venues' trades as prints on fighter A and as purchases of each fighter.
+
+    Returns (prints, asks, Kalshi links, Polymarket links).
+    """
+    fights = pl.read_parquet(args.processed / "fights.parquet")
+    kalshi_links = pl.read_parquet(args.processed / "kalshi_fights.parquet")
+    kalshi_trades = load_trades(args.kalshi, WINNER_SERIES)
+    polymarket_links = polymarket_tape.link_fights(
+        fights, pl.read_parquet(args.polymarket / "fights.parquet")
+    )
+    polymarket_trades = polymarket_tape.load_trades(args.polymarket)
+    prints = {
+        "kalshi": kalshi_prints(kalshi_links, kalshi_trades),
+        "polymarket": polymarket_prints(polymarket_links, polymarket_trades),
+    }
+    asks = {
+        "kalshi": outlier.kalshi_asks(kalshi_links, kalshi_trades),
+        "polymarket": outlier.polymarket_asks(polymarket_links, polymarket_trades),
+    }
+    return prints, asks, kalshi_links, polymarket_links
+
+
 def _gap_text(scored: pl.DataFrame, first: str, second: str) -> str:
     picks = bootstrap_gap(scored, first, second, correct)
     loss = bootstrap_gap(scored, first, second, surprise)
@@ -313,6 +347,58 @@ def _gap_text(scored: pl.DataFrame, first: str, second: str) -> str:
         f"accuracy {picks[0] * 100:+.1f} points ({picks[1] * 100:+.1f} to "
         f"{picks[2] * 100:+.1f}), log-loss {loss[0]:+.3f} ({loss[1]:+.3f} to {loss[2]:+.3f})"
     )
+
+
+def _eval_venues(args: argparse.Namespace) -> int:
+    """The model beside the Kalshi and Polymarket prices at round breaks of the hold-out."""
+    _, holdout, _, holdout_start, _ = _score_holdout(
+        args.processed, args.holdout, args.stack_start, refit_months=args.refit_months
+    )
+    prints, _, _, _ = _venue_tapes(args)
+    timed = attach_venue_prices(
+        holdout,
+        pl.read_parquet(args.processed / "round_times.parquet"),
+        prints,
+        args.offsets,
+        window=timedelta(seconds=args.window),
+    )
+    print(
+        f"hold-out from {holdout_start!s}: {timed.height} checkpoints have a trustworthy "
+        f"end-of-round time. Prices: volume-weighted trades over the {args.window:g} s "
+        "ending at the given offset from the bell."
+    )
+    for offset in args.offsets:
+        columns = {"model": "p_stack"} | {v: venue_column(v, offset) for v in VENUES}
+        priced = timed.drop_nulls([columns[v] for v in VENUES])
+        if priced.height == 0:
+            print(f"\nbell {offset:+d} s: no checkpoint has a price on both venues")
+            continue
+        counts = ", ".join(f"{v} {timed[columns[v]].is_not_null().sum()}" for v in VENUES)
+        print(
+            f"\nbell {offset:+d} s: priced on {counts}; on both, {priced.height} checkpoints "
+            f"of {priced['fight_id'].n_unique()} fights ({priced['event_date'].min()!s} to "
+            f"{priced['event_date'].max()!s})"
+        )
+        scores = pl.concat(
+            [
+                priced.select(
+                    source=pl.lit(label), accuracy=accuracy(column), log_loss=log_loss(column)
+                )
+                for label, column in columns.items()
+            ]
+        )
+        same = priced.select(all_agree(list(columns.values())).mean()).item()
+        with pl.Config(float_precision=3, tbl_hide_dataframe_shape=True, tbl_width_chars=120):
+            print(scores)
+            print(agreement(priced, columns))
+        print(f"all three pick the same fighter at {same:.1%} of these checkpoints")
+        for first, second in (
+            ("polymarket", "kalshi"),
+            ("model", "kalshi"),
+            ("model", "polymarket"),
+        ):
+            print(f"  {first} minus {second}: {_gap_text(priced, columns[first], columns[second])}")
+    return 0
 
 
 def _corpus_urls(args: argparse.Namespace) -> int:
@@ -532,6 +618,22 @@ def main(argv: list[str] | None = None) -> int:
         help="also fit a combination of price and model before this date and score it after",
     )
     market_eval.set_defaults(func=_eval_market)
+
+    def venue_arguments(command: argparse.ArgumentParser) -> None:
+        command.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED_DIR)
+        command.add_argument("--kalshi", type=Path, default=DEFAULT_KALSHI_DIR)
+        command.add_argument("--polymarket", type=Path, default=DEFAULT_POLYMARKET_DIR)
+        command.add_argument("--holdout", type=int, default=1000, help="most recent N fights")
+        command.add_argument("--stack-start", type=date.fromisoformat, default=date(2021, 1, 1))
+        command.add_argument("--refit-months", type=int, help=refit_help)
+
+    venues_eval = eval_commands.add_parser(
+        "venues", help="the model beside the Kalshi and Polymarket prices at round breaks"
+    )
+    venue_arguments(venues_eval)
+    venues_eval.add_argument("--offsets", type=int, nargs="+", default=[0, 30, 60])
+    venues_eval.add_argument("--window", type=float, default=15.0, help="averaging window, s")
+    venues_eval.set_defaults(func=_eval_venues)
 
     corpus = groups.add_parser("corpus", help="video manifest (ids only, no footage)")
     corpus_commands = corpus.add_subparsers(dest="command", required=True)

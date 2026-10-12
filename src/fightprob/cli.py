@@ -15,6 +15,7 @@ from fightprob.corpus.manifest import match_listings, read_listings, select_corp
 from fightprob.data.build import WINNER_SERIES, build_tables
 from fightprob.data.context import GROUPS as CONTEXT_GROUPS
 from fightprob.data.context import attach_context, load_method_odds
+from fightprob.data.names import normalise_name
 from fightprob.data.profiles import attach_profiles
 from fightprob.data.sources import fetch_raw
 from fightprob.data.ufc_live import DEFAULT_LAST_EVENT, LiveFeed, crawl
@@ -36,6 +37,8 @@ from fightprob.eval.venues import (
     agreement,
     all_agree,
     attach_venue_prices,
+    fight_timeline,
+    prefight_prices,
 )
 from fightprob.markets import polymarket_tape
 from fightprob.markets.inplay import kalshi_prints, polymarket_prints
@@ -401,6 +404,94 @@ def _eval_venues(args: argparse.Namespace) -> int:
     return 0
 
 
+def _eval_fight(args: argparse.Namespace) -> int:
+    """One fight, round by round: the model beside the Kalshi and Polymarket prices."""
+    _, holdout, _, holdout_start, _ = _score_holdout(
+        args.processed, args.holdout, args.stack_start, refit_months=args.refit_months
+    )
+    fights = pl.read_parquet(args.processed / "fights.parquet").filter(
+        pl.col("event_date") >= holdout_start
+    )
+    wanted = [normalise_name(word) for word in args.names]
+    bouts = [
+        normalise_name(f"{row['fighter_a']} {row['fighter_b']}")
+        for row in fights.select("fighter_a", "fighter_b").iter_rows(named=True)
+    ]
+    matches = fights.filter(
+        pl.Series([all(word in bout for word in wanted) for bout in bouts], dtype=pl.Boolean)
+    )
+    if args.date is not None:
+        matches = matches.filter(pl.col("event_date") == args.date)
+    if matches.height == 0:
+        print(f"no fight since {holdout_start!s} matches {' '.join(args.names)!r}")
+        return 1
+    fight = matches.sort("event_date").row(-1, named=True)
+    if matches.height > 1:
+        print(f"{matches.height} fights match; showing the most recent (use --date to choose)")
+
+    prints, _, kalshi_links, _ = _venue_tapes(args)
+    name_a, name_b = fight["fighter_a"], fight["fighter_b"]
+    print(
+        f"{name_a} vs {name_b}, {fight['event']}, {fight['event_date']!s} "
+        f"({fight['scheduled_rounds']} rounds scheduled)"
+    )
+    header = f"{'P(' + name_a + ' wins)':34}{'model':>9}{'Kalshi':>9}{'Polymarket':>12}"
+    print(header)
+
+    def cell(value: float | None, width: int) -> str:
+        return f"{'-' if value is None else format(value, '.3f'):>{width}}"
+
+    cutoff = kalshi_links.filter(pl.col("fight_id") == fight["fight_id"])
+    before: dict[str, float | None] = {venue: None for venue in VENUES}
+    if cutoff.height and cutoff["cutoff_ts"][0] is not None:
+        priced = prefight_prices(cutoff.select("fight_id", ts="cutoff_ts"), prints)
+        before = {venue: priced[f"p_{venue}_prefight"][0] for venue in VENUES}
+    print(
+        f"{'before the fight (model: its prior)':34}{cell(fight['prior'], 9)}"
+        f"{cell(before['kalshi'], 9)}{cell(before['polymarket'], 12)}"
+    )
+    scored = holdout.filter(pl.col("fight_id") == fight["fight_id"])
+    timed = attach_venue_prices(
+        scored,
+        pl.read_parquet(args.processed / "round_times.parquet"),
+        prints,
+        [args.offset],
+        window=timedelta(seconds=args.window),
+    )
+    timeline = fight_timeline(timed, args.offset)
+    for row in timeline:
+        label = f"after round {row['after_round']} (bell {args.offset:+d} s)"
+        print(
+            f"{label:34}{cell(row['model'], 9)}{cell(row['kalshi'], 9)}"
+            f"{cell(row['polymarket'], 12)}"
+        )
+    if not timeline:
+        reason = (
+            "it has no round break with a winner still to come"
+            if scored.height == 0
+            else "its end-of-round times were not logged"
+        )
+        print(f"no in-fight rows: {reason}")
+    winner = {"a": name_a, "b": name_b}.get(fight["outcome"], fight["outcome"])
+    print(f"result: {winner}, {fight['method']}, round {fight['end_round']}")
+    for row in timeline:
+        picks = {
+            source: (name_a if value > 0.5 else name_b)
+            for source, value in (
+                ("model", row["model"]),
+                ("Kalshi", row["kalshi"]),
+                ("Polymarket", row["polymarket"]),
+            )
+            if value is not None
+        }
+        verdict = ", ".join(
+            f"{source} {name}{'' if name == winner else ' (wrong)'}"
+            for source, name in picks.items()
+        )
+        print(f"  picks after round {row['after_round']}: {verdict}")
+    return 0
+
+
 def _corpus_urls(args: argparse.Namespace) -> int:
     """Print one watch URL per manifest row, for the user's own download step."""
     manifest = pl.read_csv(args.manifest)
@@ -634,6 +725,16 @@ def main(argv: list[str] | None = None) -> int:
     venues_eval.add_argument("--offsets", type=int, nargs="+", default=[0, 30, 60])
     venues_eval.add_argument("--window", type=float, default=15.0, help="averaging window, s")
     venues_eval.set_defaults(func=_eval_venues)
+
+    fight_eval = eval_commands.add_parser(
+        "fight", help="one fight round by round: model, Kalshi and Polymarket"
+    )
+    fight_eval.add_argument("names", nargs="+", help="words from the two fighters' names")
+    fight_eval.add_argument("--date", type=date.fromisoformat, help="event date, if ambiguous")
+    venue_arguments(fight_eval)
+    fight_eval.add_argument("--offset", type=int, default=30, help="seconds after the bell")
+    fight_eval.add_argument("--window", type=float, default=15.0, help="averaging window, s")
+    fight_eval.set_defaults(func=_eval_fight)
 
     corpus = groups.add_parser("corpus", help="video manifest (ids only, no footage)")
     corpus_commands = corpus.add_subparsers(dest="command", required=True)

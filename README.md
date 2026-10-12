@@ -191,6 +191,53 @@ finishes), so some gaps seen right after the bell are clock, not price; seven fi
 that ended in a draw or no contest are left out; and the model uses the final official
 statistics. Reproduce with `uv run fightprob eval outlier`.
 
+### Where the model's bets paid, and whether it lasted
+
+A wider test of the same question: one $100 paper bet on the model's side at Kalshi at
+every round break where the model and the price differ by at least 5 points, filled
+and settled as above. Over the whole Kalshi era that is 457 bets in 307 fights.
+
+| Fights | Bets | Paid | Profit | Return (95% interval) |
+|---|---|---|---|---|
+| All, May 2025 to October 2026 | 457 | $42,837 | +$688 | +1.6% (-15.2% to +20.3%) |
+| Before April 2026 | 206 | $17,461 | +$4,244 | +24.3% (-6.3% to +56.6%) |
+| From April 2026 | 251 | $25,375 | -$3,556 | -14.0% (-32.3% to +5.2%) |
+
+The model made money on the earlier fights and lost it on the later ones. 48% of bets
+won, and the ten best made $6,590 between them, every one a fighter bought at 20 cents
+or less: the profit is a handful of long shots, not a steady edge.
+
+To see whether anything about the winning bets carries over, each bet was described by
+eight things known when it was placed (rounds left, price paid, size of the gap, whether
+the model named a different winner, favourite or underdog before the fight, decision
+likely or not, whether the fighter backed leads on the model's own scorecard, three or
+five rounds). On the earlier fights 17 of the 18 groups made money, which says only
+that the period was a good one. Four did so with an interval above zero. On the later
+fights:
+
+| Bets where | Earlier fights | Later fights |
+|---|---|---|
+| The price paid was over 0.70 | +17.4% (+8.1% to +24.3%) | -2.2% (-14.6% to +9.1%) |
+| The model backs the pre-fight favourite | +37.3% (+7.5% to +67.5%) | -9.8% (-30.1% to +13.4%) |
+| The model backs its own scorecard leader | +33.8% (+1.9% to +75.0%) | +1.8% (-18.2% to +22.7%) |
+| The fight is three rounds | +34.9% (+1.3% to +76.8%) | -9.0% (-29.7% to +12.8%) |
+| All four at once | +18.7% (+10.1% to +24.7%) | -2.4% (-18.5% to +11.0%) |
+
+**None of the patterns made money on fights that played no part in finding them.**
+The one that held its sign is the scorecard: when the model backs the fighter who leads
+on its own estimate of the cards, it roughly breaks even after fees (+1.8% on the later
+fights; -4.9% at Polymarket's prices; +5.3% and +5.8% with the refitted model). When it
+backs the fighter it has behind, it loses heavily (-55.3% on the later fights, interval
+-86.4% to -13.9%). That is a reason not to place the second kind of bet. It is not a
+way to make money, and it was noticed after both halves had been seen, so its only fair
+test is on fights that have not happened yet: every fight after 10 October 2026, with
+`uv run fightprob eval patterns --refit-months 6 --split 2026-10-11`.
+
+One idea was written down before any profit was looked at: with a round to go, the
+model's scorecard leader is not the fighter the market favours. It returned +13.3% on
+15 earlier bets and +11.7% on 21 later ones, with intervals as wide as -66% to +107%. Too few
+bets to say anything. Reproduce with `uv run fightprob eval patterns`.
+
 ## Setup
 
 ```bash
@@ -213,6 +260,7 @@ uv run fightprob eval market           # the model against the live Kalshi price
 uv run fightprob eval venues           # the model beside Kalshi and Polymarket
 uv run fightprob eval fight allen duncan   # one fight, round by round
 uv run fightprob eval outlier          # paper trades when one venue is the outlier
+uv run fightprob eval patterns         # where bets on the model paid, tested on later fights
 uv run fightprob corpus list           # list full-fight uploads (ids and titles only)
 uv run fightprob corpus build          # match uploads to fights, write corpus/manifest.csv
 uv run fightprob video fetch-models    # pinned pose and person-detector weights

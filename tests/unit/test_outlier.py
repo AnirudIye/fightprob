@@ -293,3 +293,33 @@ def test_looser_thresholds_never_remove_a_signal() -> None:
     strict = outlier.signals(looks, Settings(close=0.03, far=0.10))
     loose = outlier.signals(looks, replace(Settings(), close=0.05, far=0.08))
     assert set(strict["fight_id"]) <= set(loose["fight_id"]) and loose.height > strict.height
+
+
+def test_the_model_rule_needs_only_the_venue_it_trades_on() -> None:
+    timed = _timed([("f1", 0.70, True)])
+    kalshi_only = {KALSHI: _prints([("f1", 5, 6000)])}
+    settings = Settings(rule=MODEL, close=0.0, far=0.05, scan_offsets_s=(10,))
+    looks = outlier.scan(timed, kalshi_only, settings)
+    assert looks["p_kalshi"].to_list() == [pytest.approx(0.60)]
+    assert looks["p_polymarket"].to_list() == [None]
+    asks = {KALSHI: _asks([("f1", 14, "a", 6000, 50_000)])}
+    row = outlier.simulate(timed, kalshi_only, asks, settings).row(0, named=True)
+    # Fighter A is bought on Kalshi; with no Polymarket price there is no hedge.
+    assert (row["far_venue"], row["side"], row["far_contracts"]) == (KALSHI, "a", 166)
+    assert row["near_contracts"] == 0 and row["far_pnl"] > 0
+
+    with pytest.raises(ValueError, match="needs polymarket prints"):
+        outlier.scan(timed, kalshi_only, Settings())
+    with pytest.raises(ValueError, match="needs polymarket prints"):
+        outlier.scan(timed, kalshi_only, replace(settings, against=POLYMARKET))
+    with pytest.raises(ValueError, match="against must be"):
+        Settings(against="betfair")
+
+
+def test_the_model_rule_can_trade_on_polymarket_instead() -> None:
+    looks = _looks([("f1", 10, 0.50, 0.51, 0.70), ("f2", 10, 0.50, 0.90, 0.52)])
+    found = outlier.signals(looks, Settings(rule=MODEL, against=POLYMARKET))
+    # Only f1 is far from Polymarket; Kalshi's 0.90 in f2 is not consulted.
+    assert [(row["fight_id"], row["far_venue"], row["side"]) for row in found.rows(named=True)] == [
+        ("f1", POLYMARKET, "b")
+    ]

@@ -41,7 +41,7 @@ _ASK_SCHEMA: dict[str, pl.DataType | type[pl.DataType]] = {
 # Rules: which checkpoints become trades.
 OUTLIER = "outlier"  # the model is close to one venue and far from the other
 GAP = "gap"  # the two venues are far apart; the model is not consulted
-MODEL = "model"  # the model is far from Kalshi; the second venue is not consulted
+MODEL = "model"  # the model is far from one venue; the other venue is not consulted
 RULES = (OUTLIER, GAP, MODEL)
 
 
@@ -57,12 +57,15 @@ class Settings:
     fill_window_s: float = 20.0  # how long the order may be filled
     slippage: float = 0.02  # the limit is the price seen plus this
     polymarket_rate_e4: int = POLYMARKET_TAKER_RATE_E4
+    against: str = KALSHI  # the venue the `model` rule trades on
 
     def __post_init__(self) -> None:
         if self.rule not in RULES:
             raise ValueError(f"rule must be one of {RULES}")
         if not 0 <= self.close < self.far <= 1:
             raise ValueError("need 0 <= close < far <= 1")
+        if self.against not in (KALSHI, POLYMARKET):
+            raise ValueError(f"against must be {KALSHI} or {POLYMARKET}")
         if self.stake <= 0 or self.latency_s < 0 or self.fill_window_s <= 0 or self.slippage < 0:
             raise ValueError("stake and fill window must be positive, delays not negative")
 
@@ -127,11 +130,12 @@ def scan(
     model: str = "p_stack",
     window: timedelta = WINDOW,
 ) -> pl.DataFrame:
-    """Every look at every checkpoint: the model beside both venues' fresh prices.
+    """Every look at every checkpoint: the model beside the venues' fresh prices.
 
     `timed` has the checkpoints with `bell_ts` and `next_start_ts`. A look at or after
-    the start of the next round is dropped, and so is one where either venue's newest
-    trade is older than the settings allow, because an old print is not a live quote.
+    the start of the next round is dropped, and so is one where a venue the rule needs
+    has no trade as recent as the settings ask, because an old print is not a live
+    quote. The `model` rule needs only the venue it trades on; the others need both.
     """
     looks = pl.concat(
         [
@@ -145,7 +149,14 @@ def scan(
             for offset in settings.scan_offsets_s
         ]
     ).filter(pl.col("next_start_ts").is_null() | (pl.col("ts") < pl.col("next_start_ts")))
+    needed = (settings.against,) if settings.rule == MODEL else (KALSHI, POLYMARKET)
     for venue in (KALSHI, POLYMARKET):
+        if venue not in prints:
+            if venue in needed:
+                raise ValueError(f"the {settings.rule} rule needs {venue} prints")
+            nothing = pl.lit(None, dtype=pl.Float64)
+            looks = looks.with_columns(nothing.alias(f"p_{venue}"), nothing.alias(f"age_{venue}"))
+            continue
         priced = price_from_prints(
             prints[venue], looks.select(*KEYS, "look_s", "ts"), window=window
         )
@@ -158,7 +169,7 @@ def scan(
             ),
             on=[*KEYS, "look_s"],
         )
-    fresh = [pl.col(f"age_{venue}") <= settings.max_price_age_s for venue in (KALSHI, POLYMARKET)]
+    fresh = [pl.col(f"age_{venue}") <= settings.max_price_age_s for venue in needed]
     return looks.filter(pl.all_horizontal(fresh)).sort(*KEYS, "look_s")
 
 
@@ -180,8 +191,11 @@ def signals(looks: pl.DataFrame, settings: Settings) -> pl.DataFrame:
         gap = (kalshi - polymarket).abs() >= settings.far
         polymarket_far, kalshi_far = gap & (polymarket < kalshi), gap & (kalshi < polymarket)
         reference = pl.max_horizontal(kalshi, polymarket)
-    else:
+    elif settings.against == KALSHI:
         kalshi_far, polymarket_far = to_kalshi >= settings.far, pl.lit(False)
+        reference = model
+    else:
+        kalshi_far, polymarket_far = pl.lit(False), to_polymarket >= settings.far
         reference = model
     far_price = pl.when(kalshi_far).then(kalshi).otherwise(polymarket)
     near_price = pl.when(kalshi_far).then(polymarket).otherwise(kalshi)
@@ -296,7 +310,7 @@ def _trade(
     def send(venue: str, side: str, seen: float, wanted_e2: int, arrives: datetime) -> Leg:
         until = arrives + window if round_over is None else min(arrives + window, round_over)
         won = signal["a_won"] == (side == "a")
-        venue_asks = asks_by_fight[venue].get(signal["fight_id"], empty)
+        venue_asks = asks_by_fight.get(venue, {}).get(signal["fight_id"], empty)
         return fill(venue_asks, venue, side, seen, wanted_e2, arrives, until, won, settings)
 
     wanted_e2 = int(settings.stake / max(signal["seen_far"], 0.01)) * COUNT_SCALE
@@ -305,7 +319,8 @@ def _trade(
     )
     hedge_side = "b" if signal["side"] == "a" else "a"
     near = Leg(signal["near_venue"], hedge_side, 0)
-    if far.last_fill is not None:
+    # No hedge without a price for it: the `model` rule may see one venue only.
+    if far.last_fill is not None and signal["seen_near"] is not None:
         near = send(
             signal["near_venue"], hedge_side, signal["seen_near"], far.filled_e2,
             far.last_fill + latency,

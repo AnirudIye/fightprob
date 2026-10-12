@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>fightprob edge</title>
+<style>
+:root{color-scheme:light;--surface-1:#fcfcfb;--surface-2:#f0efec;--text-primary:#0b0b0b;
+--text-secondary:#52514e;--grid:#d9d8d3;--accent:#1c5cab;--warn:#8a5a00;--bad:#b02a2a}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--surface-1:#1a1a19;--surface-2:#262624;
+--text-primary:#fff;--text-secondary:#c3c2b7;--grid:#383835;--accent:#86b6ef;--warn:#fab219;--bad:#e66767}}
+body{margin:0;background:var(--surface-1);color:var(--text-primary);
+font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+header,main{max-width:1040px;margin:0 auto;padding:0 16px}
+header{padding-top:16px}h1{font-size:20px;margin:0}h2{font-size:18px;margin:28px 0 8px}
+h3{font-size:15px;margin:20px 0 6px}
+.banner{border:1px solid var(--warn);border-left-width:6px;padding:6px 12px;margin:12px 0;font-weight:600}
+nav{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--grid);margin-top:8px}
+nav a{padding:8px 12px;color:var(--text-primary);text-decoration:none;border-bottom:3px solid transparent}
+nav a[aria-current=page]{border-bottom-color:var(--accent);font-weight:600}
+a{color:var(--accent)}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,
+summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.muted{color:var(--text-secondary)}.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;margin:8px 0;min-width:100%}
+th,td{text-align:left;padding:5px 10px;border-bottom:1px solid var(--grid);vertical-align:top}
+th{color:var(--text-secondary);font-weight:600;white-space:nowrap}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:12px 0}
+.tile{background:var(--surface-2);border-radius:8px;padding:12px}
+.tile b{display:block;font-size:20px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.tile span{color:var(--text-secondary);font-size:13px}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 16px;margin:8px 0;
+align-items:end}
+label{display:grid;gap:2px;font-size:13px;color:var(--text-secondary);min-width:0}
+input,select,button{font:inherit;padding:6px 8px;border:1px solid var(--grid);border-radius:6px;
+background:var(--surface-1);color:var(--text-primary);box-sizing:border-box;max-width:100%}
+label>input:not([type=checkbox]),label>select{width:100%}
+label.check{display:flex;gap:8px;align-items:center}
+button{cursor:pointer;background:var(--accent);color:var(--surface-1);border-color:var(--accent);font-weight:600}
+button.plain{background:var(--surface-1);color:var(--text-primary);border-color:var(--grid);font-weight:400}
+.state{padding:10px 12px;background:var(--surface-2);border-radius:6px;margin:8px 0}
+.state.error{border-left:6px solid var(--bad)}
+.status{font-weight:600}iframe{width:100%;height:640px;border:1px solid var(--grid);border-radius:6px}
+pre{background:var(--surface-2);padding:10px;border-radius:6px;overflow-x:auto;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>fightprob edge <span class="muted">cross-venue discrepancy research</span></h1>
+  <p class="banner" role="note" id="label">SIMULATION ONLY</p>
+  <nav aria-label="Sections">
+    <a href="#/overview">Overview</a><a href="#/datasets">Datasets</a>
+    <a href="#/new">New experiment</a><a href="#/runs">Runs</a><a href="#/methodology">Methodology</a>
+  </nav>
+</header>
+<main id="main" tabindex="-1" aria-live="polite"></main>
+<script>
+const main = document.getElementById('main');
+let meta = null, pollTimer = null;
+
+// Every value from the API is written with textContent, never as markup.
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === 'text') node.textContent = value; else if (key === 'class') node.className = value;
+    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else if (value !== null && value !== undefined && value !== false) node.setAttribute(key, value);
+  }
+  for (const child of children) if (child) node.append(child);
+  return node;
+}
+const show = (value) => value === null || value === undefined || value === '' ? 'n/a'
+  : typeof value === 'object' ? JSON.stringify(value) : String(value);
+const short = (text, n = 12) => text && text.length > n ? text.slice(0, n) + '…' : show(text);
+
+async function api(path, options) {
+  const response = await fetch(path, options);
+  const type = response.headers.get('content-type') || '';
+  const body = type.includes('json') ? await response.json() : await response.text();
+  if (!response.ok) {
+    const error = new Error(body.message || 'request failed');
+    error.code = body.code || String(response.status); error.details = body.details;
+    error.requestId = body.request_id; throw error;
+  }
+  return body;
+}
+function state(message, kind = '') { return el('p', {class: 'state ' + kind, role: kind ? 'alert' : 'status', text: message}); }
+function failure(error) {
+  const details = error.details ? ' ' + JSON.stringify(error.details) : '';
+  return state(`${error.code}: ${error.message}.${details}` + (error.requestId ? ` (request ${error.requestId})` : ''), 'error');
+}
+function table(headers, rows, empty) {
+  if (!rows.length) return state(empty);
+  const head = el('tr', {}, ...headers.map((h) => el('th', {scope: 'col', text: h})));
+  const body = rows.map((cells) => el('tr', {}, ...cells.map((c) => c instanceof Node ? el('td', {}, c) : el('td', {text: show(c)}))));
+  return el('div', {class: 'scroll'}, el('table', {}, el('thead', {}, head), el('tbody', {}, ...body)));
+}
+function tiles(pairs) {
+  return el('div', {class: 'tiles'}, ...pairs.map(([label, value]) =>
+    el('div', {class: 'tile'}, el('b', {text: show(value)}), el('span', {text: label}))));
+}
+function page(title, ...nodes) { main.replaceChildren(el('h2', {text: title}), ...nodes); }
+async function load(title, build) {
+  page(title, state('Loading…'));
+  try { page(title, ...await build()); } catch (error) { page(title, failure(error)); }
+}
+
+const views = {
+  async overview() {
+    await load('Overview', async () => {
+      const [datasets, runs] = await Promise.all([api('/api/v1/datasets?limit=1'), api('/api/v1/experiments?limit=1')]);
+      const nodes = [el('p', {class: 'muted', text: 'Local demo mode. Data is synthetic unless a dataset says otherwise. No order can be placed from here.'})];
+      const latestData = datasets.items[0], latestRun = runs.items[0];
+      let metrics = null;
+      if (latestRun && latestRun.status === 'COMPLETED') metrics = (await api('/api/v1/experiments/' + latestRun.id)).metrics;
+      nodes.push(tiles([
+        ['Datasets stored', datasets.total], ['Runs', runs.total],
+        ['Latest dataset', latestData ? latestData.name : 'none yet'],
+        ['Latest dataset source', latestData ? latestData.source_type : 'n/a'],
+        ['Latest run status', latestRun ? latestRun.status : 'none yet'],
+        ['Latest run: candidate observations', metrics ? metrics.candidate_observations : 'n/a'],
+        ['Latest run: net simulated P&L', metrics ? metrics.net_simulated_pnl : 'n/a'],
+      ]));
+      if (latestData && latestData.rejected_count) nodes.push(state(`Data-quality warning: ${latestData.rejected_count} records of the latest dataset were rejected at ingestion.`, 'error'));
+      if (latestRun) nodes.push(el('p', {}, el('a', {href: '#/run/' + latestRun.id, text: 'Open the latest run'})));
+      else nodes.push(el('p', {}, el('a', {href: '#/datasets', text: 'Start by loading a built-in dataset'})));
+      return nodes;
+    });
+  },
+  async datasets() {
+    await load('Datasets', async () => {
+      const data = await api('/api/v1/datasets?limit=200');
+      const preset = el('select', {name: 'preset'}, ...meta.presets.map((p) => el('option', {value: p, text: p})));
+      const out = el('div');
+      const form = el('form', {onsubmit: async (event) => {
+        event.preventDefault(); out.replaceChildren(state('Generating…'));
+        const f = new FormData(form);
+        try {
+          await api('/api/v1/datasets/synthetic', {method: 'POST', headers: {'content-type': 'application/json'},
+            body: JSON.stringify({preset: f.get('preset'), seed: Number(f.get('seed')), duration_seconds: Number(f.get('duration')), event_rate: Number(f.get('rate'))})});
+          views.datasets();
+        } catch (error) { out.replaceChildren(failure(error)); }
+      }},
+        el('label', {text: 'Built-in preset'}, preset),
+        el('label', {text: 'Seed'}, el('input', {name: 'seed', type: 'number', value: 42, required: ''})),
+        el('label', {text: 'Duration (seconds)'}, el('input', {name: 'duration', type: 'number', value: 60, min: 20, required: ''})),
+        el('label', {text: 'Quotes per second'}, el('input', {name: 'rate', type: 'number', value: 20, min: 8, required: ''})),
+        el('button', {type: 'submit', text: 'Generate dataset'}));
+      const rows = data.items.map((d) => [d.name, d.source_type, d.row_count, d.rejected_count,
+        `${show(d.time_start)} to ${show(d.time_end)}`, short(d.sha256), d.seed,
+        el('a', {href: '#/new/' + encodeURIComponent(d.dataset_id), text: 'Run an experiment'})]);
+      return [el('h3', {text: 'Load a built-in synthetic dataset'}), form, out, el('h3', {text: 'Stored datasets'}),
+        table(['Name', 'Source', 'Accepted quotes', 'Rejected', 'Time range', 'SHA-256', 'Seed', ''], rows, 'No datasets yet. Generate one above.')];
+    });
+  },
+  async new(chosen) {
+    await load('New experiment', async () => {
+      const data = await api('/api/v1/datasets?limit=200');
+      if (!data.items.length) return [state('No datasets yet.'), el('a', {href: '#/datasets', text: 'Load a dataset first'})];
+      const select = el('select', {name: 'dataset_id'}, ...data.items.map((d) =>
+        el('option', {value: d.dataset_id, text: `${d.name} (${d.source_type})`, selected: d.dataset_id === chosen ? '' : null})));
+      const fields = ['max_quote_age_ms', 'max_cross_venue_skew_ms', 'latency_ms', 'max_quantity', 'buy_fee_bps',
+        'sell_fee_bps', 'slippage_bps_per_leg', 'min_net_edge', 'max_inventory_abs'];
+      const inputs = fields.map((name) => el('label', {text: name.replaceAll('_', ' ')},
+        el('input', {name, value: meta.default_config[name], inputmode: 'decimal', required: ''})));
+      const policy = el('select', {name: 'fill_policy'}, el('option', {text: 'DISPLAYED_TOP_OF_BOOK'}), el('option', {text: 'DEPTH_AWARE'}));
+      const out = el('div');
+      const form = el('form', {onsubmit: async (event) => {
+        event.preventDefault(); out.replaceChildren(state('Validating…'));
+        const f = new FormData(form), config = {fill_policy: f.get('fill_policy')};
+        for (const name of fields) config[name] = name.endsWith('_ms') ? Number(f.get(name)) : f.get(name);
+        try {
+          const run = await api('/api/v1/experiments', {method: 'POST', headers: {'content-type': 'application/json'},
+            body: JSON.stringify({name: f.get('name'), dataset_id: f.get('dataset_id'), config,
+              sensitivity: f.get('sensitivity') === 'on', holdout: f.get('holdout') === 'on'})});
+          location.hash = '#/run/' + run.id;
+        } catch (error) { out.replaceChildren(failure(error)); }
+      }},
+        el('label', {text: 'Dataset'}, select), el('label', {text: 'Run name (optional)'}, el('input', {name: 'name', maxlength: 200})),
+        ...inputs, el('label', {text: 'Fill policy'}, policy),
+        el('label', {class: 'check'}, el('input', {type: 'checkbox', name: 'sensitivity'}), el('span', {text: 'Cost and latency sensitivity grids'})),
+        el('label', {class: 'check'}, el('input', {type: 'checkbox', name: 'holdout'}), el('span', {text: 'Chronological hold-out'})),
+        el('button', {type: 'submit', text: 'Run simulation'}));
+      return [el('p', {class: 'muted', text: 'Values are the defaults. A dataset recorded from real venues should use its own suggested configuration from the command line.'}), form, out];
+    });
+  },
+  async runs() {
+    await load('Runs', async () => {
+      const data = await api('/api/v1/experiments?limit=200');
+      const rows = data.items.map((r) => [el('a', {href: '#/run/' + r.id, text: r.name}), r.status, r.dataset_id, r.created_at, r.finished_at, r.error_code]);
+      return [table(['Run', 'Status', 'Dataset', 'Created', 'Finished', 'Error code'], rows, 'No runs yet.')];
+    });
+  },
+  async run(id) {
+    page('Run', state('Loading…'));
+    const refresh = async () => {
+      let run;
+      try { run = await api('/api/v1/experiments/' + id); } catch (error) { page('Run', failure(error)); return; }
+      const nodes = [el('p', {}, el('span', {class: 'status', text: 'Status: ' + run.status}),
+        el('span', {class: 'muted', text: `  ·  dataset ${run.dataset_id}  ·  created ${run.created_at}`}))];
+      if (run.status === 'QUEUED' || run.status === 'RUNNING') {
+        nodes.push(state('The simulation is in progress. This page checks again every two seconds.'));
+        pollTimer = setTimeout(refresh, 2000);
+      } else if (run.status === 'FAILED') {
+        nodes.push(state(`Run failed with code ${run.error_code}: ${run.error_message}`, 'error'));
+      } else {
+        const m = run.metrics, base = '/api/v1/experiments/' + id + '/artifacts/';
+        nodes.push(tiles([['Net simulated P&L' + (m.currency ? ` (${m.currency})` : ''), m.net_simulated_pnl], ['Max drawdown', m.max_drawdown],
+          ['Candidate observations', m.candidate_observations], ['Candidate episodes', m.candidate_episodes],
+          ['Simulated orders', m.orders], ['Fill rate', m.fill_rate === null ? 'n/a' : Number(m.fill_rate).toFixed(3)]]));
+        if (!m.candidate_observations) nodes.push(state('No cost-adjusted candidates were found in this run.'));
+        nodes.push(el('p', {}, 'Exports (labelled simulation-only): ', el('a', {href: base + 'summary', text: 'summary JSON'}), ', ',
+          el('a', {href: base + 'candidates', text: 'candidates CSV'}), ', ', el('a', {href: base + 'fills', text: 'fills CSV'}), ', ',
+          el('a', {href: base + 'report', target: '_blank', rel: 'noopener', text: 'full report in a new tab'})));
+        nodes.push(el('h3', {text: 'Candidate explorer'}), candidateExplorer(id));
+        nodes.push(el('h3', {text: 'Charts and full report'}), el('iframe', {src: base + 'report', title: 'Run report with equity and drawdown charts'}));
+      }
+      nodes.push(el('details', {}, el('summary', {text: 'Configuration snapshot'}), el('pre', {text: JSON.stringify(run.config, null, 2)})));
+      page(run.name, ...nodes);
+    };
+    await refresh();
+  },
+  async methodology() {
+    const rows = Object.entries(meta.metric_definitions).map(([name, d]) => [name.replaceAll('_', ' '), d.unit, d.definition]);
+    page('Methodology',
+      el('p', {text: 'Quotes are replayed in order of event time. Each new quote is compared with every other venue\'s latest quote for the same instrument, both ways: buy at one ask, sell at the other bid. A pair must share a currency, be within the age and time-skew limits, show a size on the needed side, and not be a crossed book. Net is gross minus the modelled fee and slippage of each leg.'}),
+      el('p', {text: 'A candidate becomes a two-leg simulated order that arrives after the configured delay and fills against what each venue displays then, never against a later quote. Legs fill independently; a shortfall leaves a residual position that is held and marked.'}),
+      el('h3', {text: 'Metric definitions'}), table(['Metric', 'Unit', 'Definition'], rows, 'No definitions.'),
+      el('h3', {text: 'Known limitations'}),
+      el('ul', {}, ...['Fills are modelled from displayed quotes; queue position and hidden liquidity are not modelled.',
+        'A candidate is a theoretical discrepancy under one configuration, not an order or a trade.',
+        'A residual position is held and marked, never unwound.',
+        'Labels on synthetic data assume the default costs.',
+        'A pair across Kalshi and Polymarket is not riskless: the venues settle a cancelled fight differently.',
+        'Simulated results say nothing certain about future results.'].map((text) => el('li', {text}))));
+  },
+};
+
+function candidateExplorer(id) {
+  const box = el('div'), filter = el('select', {'aria-label': 'Filter by decision'}, el('option', {value: '', text: 'All kept observations'}),
+    ...meta.decisions.map((d) => el('option', {value: d, text: d})));
+  let offset = 0; const limit = 25;
+  const columns = ['event_time', 'instrument_id', 'buy_venue_id', 'sell_venue_id', 'buy_ask', 'sell_bid', 'quantity', 'gross_pnl', 'net_pnl', 'decision', 'reason_codes', 'order_status'];
+  const draw = async () => {
+    box.replaceChildren(state('Loading…'));
+    try {
+      const query = `?limit=${limit}&offset=${offset}` + (filter.value ? '&decision=' + filter.value : '');
+      const data = await api('/api/v1/experiments/' + id + '/candidates' + query);
+      const rows = data.items.map((c) => [...columns.map((name) => c[name]),
+        el('details', {}, el('summary', {text: 'Inputs'}), el('pre', {text: JSON.stringify(c, null, 2)}))]);
+      const pager = el('p', {},
+        el('button', {class: 'plain', type: 'button', disabled: offset === 0 ? '' : null, text: 'Previous', onclick: () => { offset = Math.max(0, offset - limit); draw(); }}),
+        el('span', {class: 'muted', text: `  ${data.total ? offset + 1 : 0}–${Math.min(offset + limit, data.total)} of ${data.total}  `}),
+        el('button', {class: 'plain', type: 'button', disabled: offset + limit >= data.total ? '' : null, text: 'Next', onclick: () => { offset += limit; draw(); }}));
+      box.replaceChildren(table([...columns.map((n) => n.replaceAll('_', ' ')), 'calculation'], rows, 'No observations match.'), pager);
+    } catch (error) { box.replaceChildren(failure(error)); }
+  };
+  filter.addEventListener('change', () => { offset = 0; draw(); });
+  draw();
+  return el('div', {}, el('label', {text: 'Decision'}, filter), box);
+}
+
+async function route() {
+  clearTimeout(pollTimer);
+  const [, name = 'overview', argument] = location.hash.split('/');
+  for (const link of document.querySelectorAll('nav a')) {
+    const current = link.getAttribute('href') === '#/' + (name === 'run' ? 'runs' : name);
+    if (current) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+  }
+  try {
+    meta = meta || await api('/api/v1/meta');
+    document.getElementById('label').textContent = meta.label;
+  } catch (error) { page('Unavailable', failure(error)); return; }
+  await (views[name] || views.overview)(argument ? decodeURIComponent(argument) : undefined);
+}
+addEventListener('hashchange', route);
+route();
+</script>
+</body>
+</html>

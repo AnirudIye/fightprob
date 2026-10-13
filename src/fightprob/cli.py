@@ -93,6 +93,92 @@ def _video_benchmark(args: argparse.Namespace) -> int:
     return 0
 
 
+def _video_timeline(args: argparse.Namespace) -> int:
+    """Rounds from the fight clock and seconds in each position, beside the official split."""
+    from fightprob.video import clock, position
+    from fightprob.video.poses import Poses, extract, load_tools
+
+    samples = clock.sample_video(str(args.video), stride=args.stride)
+    spans, readings = clock.fight_clock(samples)
+    print(
+        f"{args.video.name}: a clock was found on {len(samples):,} looks and read on "
+        f"{len(readings):,}; {len(spans)} rounds"
+    )
+    for span in spans:
+        print(
+            f"  round {span.number}: starts {span.start_s:7.1f} s into the video, runs "
+            f"{span.length_s} s on the clock, {span.readings:,} readings"
+        )
+
+    fight_id = args.fight_id
+    if fight_id is None and args.manifest.exists():
+        listed = pl.read_csv(args.manifest).filter(pl.col("video_id") == args.video.stem)
+        fight_id = listed["fight_id"][0] if listed.height else None
+    fight = None
+    if fight_id is not None:
+        fights = pl.read_parquet(args.processed / "fights.parquet")
+        matched = fights.filter(pl.col("fight_id") == fight_id)
+        fight = matched.row(0, named=True) if matched.height else None
+    if fight is not None:
+        ended = fight["end_time_s"] if fight["end_time_s"] is not None else clock.ROUND_SECONDS
+        # The bar can leave the screen a second or two before the horn.
+        agrees = len(spans) == fight["end_round"] and abs(spans[-1].length_s - ended) <= 2
+        print(
+            f"official record: {fight['fighter_a']} vs {fight['fighter_b']}, ended in round "
+            f"{fight['end_round']} at {ended} s. The clock {'agrees' if agrees else 'DISAGREES'}."
+        )
+
+    stored = args.out / args.video.stem / "poses.npz"
+    if stored.exists() and not args.refresh:
+        poses = Poses.load(stored)
+        print(f"poses read from {stored} ({len(poses.video_s):,} frames)")
+    else:
+        detect, estimate = load_tools(args.models)
+        poses = extract(args.video, spans, detect, estimate, stride=args.stride, log=print)
+        poses.save(stored)
+        print(f"poses of {len(poses.video_s):,} frames saved to {stored}")
+
+    thresholds = position.Thresholds()
+    per_second = len(poses.video_s) / max(sum(span.last_s - span.first_s for span in spans), 1.0)
+    window = max(round(thresholds.smooth_s * per_second), 1) | 1
+    states = position.smooth(position.frame_states(poses, thresholds), window)
+    lengths = {
+        span.number: float(clock.ROUND_SECONDS if span.lowest_remaining <= 2 else span.length_s)
+        for span in spans
+    }
+    estimated = position.seconds_by_round(poses, states, lengths)
+    seconds = pl.col("^.*_s$").round(0).cast(pl.Int64)
+    with pl.Config(tbl_cols=12, tbl_width_chars=160, tbl_hide_dataframe_shape=True):
+        if fight_id is None:
+            print(estimated.with_columns(seconds, pl.col("seen_share").round(2)))
+            return 0
+        official = position.official_seconds(
+            pl.read_parquet(args.processed / "position_rounds.parquet"), fight_id
+        )
+        if official.height == 0:
+            print("the live feed has no position times for this fight")
+            print(estimated.with_columns(seconds, pl.col("seen_share").round(2)))
+            return 0
+        compared = position.compare(estimated, official)
+        print("seconds per round, estimated from video beside UFC's own:")
+        print(
+            compared.select(
+                "round",
+                pl.col("seen_share").round(2),
+                *[
+                    pl.col(f"{prefix}{name}_s").round(0).cast(pl.Int64)
+                    for name in position.STATES.values()
+                    for prefix in ("", "official_")
+                ],
+            )
+        )
+    print(
+        f"mean error {position.mean_absolute_error(compared):.1f} s per round and state. The "
+        "thresholds were chosen on rounds 1 and 2 of the first fight processed."
+    )
+    return 0
+
+
 def _eval_baselines(args: argparse.Namespace) -> int:
     """Score the baselines at each round break, overall and on the most recent fights."""
     fights = pl.read_parquet(args.processed / "fights.parquet")
@@ -983,6 +1069,19 @@ def main(argv: list[str] | None = None) -> int:
     bench.add_argument("--seconds", type=float, default=20.0, help="length of video to time")
     bench.add_argument("--detector", default="yolox_m_person")
     bench.set_defaults(func=_video_benchmark)
+
+    timeline = video_commands.add_parser(
+        "timeline", help="rounds from the fight clock and seconds in each position"
+    )
+    timeline.add_argument("video", type=Path)
+    timeline.add_argument("--fight-id", help="default: looked up from the manifest by video id")
+    timeline.add_argument("--models", type=Path, default=DEFAULT_MODELS_DIR)
+    timeline.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED_DIR)
+    timeline.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    timeline.add_argument("--out", type=Path, default=Path("data/video/derived"))
+    timeline.add_argument("--stride", type=int, default=3, help="use every Nth frame")
+    timeline.add_argument("--refresh", action="store_true", help="redo the stored poses")
+    timeline.set_defaults(func=_video_timeline)
 
     add_edge_commands(groups)
 

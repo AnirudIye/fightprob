@@ -13,11 +13,13 @@ This is a research project. It places no orders and holds no real money.
 
 Data, market backfill and the stats-only winner model are in place, and the model has
 been measured against the live Kalshi and Polymarket prices. The video work has its
-first step: on one fight, the fight clock is read off the broadcast and the seconds
-spent at distance, in the clinch and on the ground are estimated from pose, to within
-about 10 seconds a round of UFC's own figures. A cross-venue research engine compares Kalshi and Polymarket quotes in
-simulation, and a paper-trading test covers the case where the model sides with one
-venue against the other.
+first step, on 30 fights: the fight clock is read off the broadcast (the official
+rounds and finish time on all 30), and the seconds spent at distance, in the clinch and
+on the ground are estimated from pose, to within 11 seconds a round of UFC's own
+figures on fights the thresholds never saw. Where both fighters are in view they are
+told apart by two cues that agree 98% of the time. A cross-venue research engine
+compares Kalshi and Polymarket quotes in simulation, and a paper-trading test covers
+the case where the model sides with one venue against the other.
 
 ## Results so far
 
@@ -239,40 +241,82 @@ model's scorecard leader is not the fighter the market favours. It returned +13.
 15 earlier bets and +11.7% on 21 later ones, with intervals as wide as -66% to +107%. Too few
 bets to say anything. Reproduce with `uv run fightprob eval patterns`.
 
-### Video: a verified timeline of one fight
+**Checked again on 13 October 2026.** No UFC fight has taken place since the data ends
+on 10 October, so the forward test above still has no bets. Two things could be run.
+The order books of both venues were recorded for the 25 upcoming fights that both list
+(`uv run fightprob edge snapshot`, then `edge run`): the widest gap was 2 cents before
+fees and minus 0.9 cents after, and no pair of orders would have locked in a profit.
+And the newest card on disk, 10 October, taken on its own with the refitted model:
+9 paper bets in 5 fights paid $856 and made $661, of which one bet (a fighter bought at
+0.13 whom the model had at 0.69, and who won) made $691. Five fights that had already
+been counted in the figures above are not a test.
+
+### Video: a timeline of the fight, checked on thirty fights
 
 The first video step turns a broadcast into a timeline without any hand labelling.
-`uv run fightprob video timeline FILE` does two things.
+`uv run fightprob video batch` stores, for every video in a folder, the rounds read off
+the fight clock and the poses of the people in view. Thirty fights were processed (10
+May to 4 October 2025: 86 rounds, 235,091 frames at ten a second, about 90 minutes on
+the laptop). No footage is kept, only the numbers.
 
-**It reads the fight clock.** The clock sits in a fixed place on the broadcast bar. Its
-digits are isolated by brightness, and which shape is which digit is learned from the
-countdown itself: whenever the tens of seconds change, the units have just gone from 0
-to 9 and then fall by one a second. On the one fight processed (Shevchenko against
-Fiorot, 28 minutes, five rounds) it found a clock on 14,766 looks, read 14,709 of them,
-and found five rounds of 299 to 300 seconds, which is the official record.
+**The fight clock.** The clock's digits are isolated by brightness, and which shape is
+which digit is learned from the countdown itself: whenever the tens of seconds change,
+the units have just gone from 0 to 9 and then fall by one a second. On all 30 videos
+the clock gives the official number of rounds and a last round that ends within two
+seconds of the official time. The first version managed 14 of 30. Three things were
+wrong with it. The broadcast bar is drawn at three different heights across uploads,
+so its height is now searched for. The colon's lower dot can hang a pixel below the
+digits, which dropped one look in six on some uploads. And clocks stop: the referee
+calls time and the video runs on, the timekeeper holds the clock for a second or two
+inside a round, and during one stoppage a second timer counted up in the clock's place.
+A round is now every run of readings until the clock goes back up, cut into the
+stretches in which the clock kept step with the video.
 
-**It estimates where the fight is taking place.** A person detector and a pose model
-run on ten frames a second (5.5 minutes for the whole fight on the laptop). Two
-fighters standing apart are found as two people; tied up, they are nearly always found
-as one, so the count is the main signal, with the trunk's lean and the box's shape
-separating clinch from ground. The referee is set aside by dress and the crowd by size.
-Seconds per round, estimated beside UFC's own:
+**Where the fight is taking place.** A person detector and a pose model run on ten
+frames a second. Two fighters standing apart are found as two people; tied up, they are
+nearly always found as one, so the count is the main signal, with the trunk's lean and
+the box's shape separating distance, clinch and ground. The referee is set aside by
+dress and the crowd by size. The seconds per round are scored against UFC's own, as the
+mean error per round and state. For scale, the last column is the error of guessing
+that every round splits like the average UFC round.
 
-| Round | Distance | Clinch | Ground |
-|---|---|---|---|
-| 1 | 187 / 206 | 28 / 0 | 85 / 94 |
-| 2 | 158 / 154 | 98 / 103 | 44 / 43 |
-| 3 | 172 / 179 | 127 / 121 | 1 / 0 |
-| 4 | 158 / 179 | 134 / 110 | 9 / 11 |
-| 5 | 151 / 166 | 137 / 134 | 12 / 0 |
+| Rule | Scored on | Rounds | Mean error | Average-round guess |
+|---|---|---|---|---|
+| First version, thresholds from two rounds of one fight | that fight | 5 | 10.4 s | 47.0 s |
+| The same | the 29 other fights | 81 | 29.0 s | 66.8 s |
+| With the referee told from dark skin | the 29 other fights | 81 | 18.5 s | 66.8 s |
+| Thresholds chosen on 15 fights | those 15 | 50 | 8.7 s | 68.5 s |
+| The same thresholds | **the 15 fights kept apart** | 36 | **11.3 s** | 61.7 s |
 
-The six thresholds were chosen on rounds 1 and 2 (mean error 11.1 seconds per round and
-state) and scored on rounds 3 to 5, which played no part in the choice (10.0 seconds).
-That is one fight. Across the 192 settings tried, the error on the later rounds ran
-from 6 to 42 seconds, so the rule is sensitive to its thresholds and has to be checked
-on other fights, other camera work and other kits before it is trusted. Telling the two
-fighters apart is not solved: the colours stored so far are mostly skin and separate
-them no better than chance. No footage is kept, only the numbers.
+The first version did not survive other fights: 10 seconds on the fight it was written
+on, 29 on the rest. The worst case was a fight between two dark-skinned men in dark
+shorts, both of whom it set aside as the referee, because skin under arena lights is as
+dark as a black shirt. It is redder than it is blue, though, where cloth is neutral,
+and that test took the fight from 106 seconds to 31. The other fault was counting a
+lone fighter, his opponent out of view, as a clinch; a lone box no wider than half its
+height is now read as distance.
+
+The thresholds were then chosen on 15 fights and scored once on 15 others
+(`corpus/position_split.csv` says which, and was written before the second half was
+looked at; `uv run fightprob video positions --choose` reproduces it). On the fights
+kept apart the error is 11.3 seconds per round and state: 10.5 for distance, 15.0 for
+the clinch and 8.5 for the ground. The middle fight is off by 5 seconds and the worst
+by 34; 69% of the figures are within 10 seconds and 82% within 20. All thirty fights
+are from five months of 2025 with the same broadcast graphics, so older fights are
+untested, and the clinch is the weakest of the three.
+
+**Which fighter is which.** Colour in a single frame cannot say: a spot on the hip
+lands on skin as often as on cloth, and on two fights out of four it separated the
+fighters no better than chance. Two things work when taken over a few seconds. While
+both fighters are in view each is followed by where its box is, and over such a
+tracklet the median colour of the shorts is steady. And the tape on the gloves is red
+for one corner and blue for the other. The cues are independent, so how often they put
+the two fighters in the same order measures both with nothing labelled by hand: 98.4%
+of frames on the choosing half, four of whose fights the method was written on, and
+98.5% on the half kept apart (`uv run fightprob video identity`). A fighter is named in
+a little over half of all frames. The rest are the clinch and the ground, where the two are one box and nothing
+yet says who is on top. That the redder wrists are the red corner has not been checked
+against anything that names the fighters.
 
 ## Setup
 
@@ -302,6 +346,9 @@ uv run fightprob corpus build          # match uploads to fights, write corpus/m
 uv run fightprob video fetch-models    # pinned pose and person-detector weights
 uv run fightprob video benchmark FILE  # how long one fight takes to process
 uv run fightprob video timeline FILE   # rounds from the fight clock; seconds in each position
+uv run fightprob video batch           # the clock and poses of every video in data/video
+uv run fightprob video positions --choose  # thresholds chosen on some fights, scored on others
+uv run fightprob video identity        # which fighter is which, by shorts and by glove tape
 ```
 
 ## Data

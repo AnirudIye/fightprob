@@ -1,8 +1,9 @@
 import cv2
 import numpy as np
+import pytest
 from numpy.typing import NDArray
 
-from fightprob.video.clock import Region, split_clock
+from fightprob.video.clock import ROUND_SECONDS, Region, Sample, learn_digits, split_clock
 
 Frame = NDArray[np.uint8]
 DIGIT_X = (24, 50, 68)  # where the three digits start, as in the broadcast bar
@@ -22,6 +23,24 @@ def _clock(remaining: int, *, clutter: bool = False, drop: int | None = None) ->
         crop[19:23, 0:5] = 255  # a logo's edge that looks like a colon: two stacked dots
         crop[30:34, 0:5] = 255
     return crop
+
+
+def _samples(readings: list[tuple[float, int]]) -> list[Sample]:
+    samples = []
+    for video_s, remaining in readings:
+        glyphs = split_clock(_clock(remaining))
+        assert glyphs is not None
+        samples.append(Sample(video_s, *glyphs))
+    return samples
+
+
+def _countdown(start_s: float, first: int, last: int, rate: int = 10) -> list[tuple[float, int]]:
+    """Readings `rate` times a second while the clock runs from `first` down to `last`."""
+    return [
+        (start_s + (ROUND_SECONDS - remaining) + tick / rate, remaining)
+        for remaining in range(first, last - 1, -1)
+        for tick in range(rate)
+    ]
 
 
 def test_region_is_cut_by_fractions_of_the_frame() -> None:
@@ -45,3 +64,11 @@ def test_a_crop_without_a_whole_clock_has_no_reading() -> None:
     no_colon = _clock(187)
     no_colon[25:38, 43:47] = 30
     assert split_clock(no_colon) is None
+
+
+def test_a_countdown_too_short_to_show_every_digit_is_refused() -> None:
+    with pytest.raises(ValueError, match="never showed enough"):
+        learn_digits(_samples(_countdown(0.0, 300, 293)))
+    # A frozen clock has no changes to learn from either.
+    with pytest.raises(ValueError, match="never showed enough"):
+        learn_digits(_samples([(tick / 10, 300) for tick in range(300)]))

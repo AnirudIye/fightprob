@@ -12,6 +12,7 @@ it is not live action (a replay, a break, the walkouts).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,7 +24,10 @@ Image = NDArray[Any]  # a colour frame or a one-channel mask, as OpenCV hands th
 Glyph = NDArray[np.float32]
 
 GLYPH_HEIGHT, GLYPH_WIDTH = 16, 12
+ROUND_SECONDS = 300
 WHITE = 170  # every colour channel at least this bright
+# Two looks at the same digit correlate above 0.95; different digits fall below 0.9.
+SAME_DIGIT = 0.92
 
 
 @dataclass(frozen=True)
@@ -95,3 +99,54 @@ def split_clock(crop: Image) -> tuple[Glyph, Glyph, Glyph] | None:
                 )
                 return minutes, tens, units
     return None
+
+
+def _correlation(first: Glyph, second: Glyph) -> float:
+    a, b = first - first.mean(), second - second.mean()
+    scale = float(np.sqrt((a * a).sum() * (b * b).sum()))
+    return float((a * b).sum() / scale) if scale else 0.0
+
+
+@dataclass(frozen=True)
+class Sample:
+    """One look at the clock: when in the video, and the three glyphs seen."""
+
+    video_s: float
+    minutes: Glyph
+    tens: Glyph
+    units: Glyph
+
+
+def learn_digits(samples: Sequence[Sample], *, min_examples: int = 3) -> NDArray[np.float32]:
+    """Templates for the digits 0 to 9, learned from the countdown. Shape (10, H, W).
+
+    `samples` are in video order. Between two changes of the tens digit ten seconds
+    apart, the units digit at a moment is nine minus the whole seconds since the first
+    change. Looks too close to a second boundary to be sure of are left out. Raises if
+    some digit was never seen often enough, which means the clock region is wrong or
+    the video holds too little of a round.
+    """
+    changes = [
+        (before.video_s + after.video_s) / 2
+        for before, after in zip(samples, samples[1:], strict=False)
+        if after.video_s - before.video_s <= 0.5
+        and _correlation(before.tens, after.tens) < SAME_DIGIT
+    ]
+    sums = np.zeros((10, GLYPH_HEIGHT, GLYPH_WIDTH), np.float32)
+    counts = np.zeros(10, int)
+    times = np.array([sample.video_s for sample in samples])
+    for start, end in zip(changes, changes[1:], strict=False):
+        if abs(end - start - 10.0) > 0.4:
+            continue  # a cut, a missed change or a stopped clock: not a clean ten seconds
+        inside = np.flatnonzero((times > start) & (times < end))
+        offsets = (times[inside] - start) * 10.0 / (end - start)
+        for index, offset in zip(inside, offsets, strict=True):
+            if 0.25 <= offset % 1.0 <= 0.75:
+                digit = 9 - int(offset)
+                sums[digit] += samples[int(index)].units
+                counts[digit] += 1
+    if (counts < min_examples).any():
+        missing = [digit for digit in range(10) if counts[digit] < min_examples]
+        raise ValueError(f"the countdown never showed enough of the digits {missing}")
+    templates: NDArray[np.float32] = (sums / counts[:, None, None]).astype(np.float32)
+    return templates

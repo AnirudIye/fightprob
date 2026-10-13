@@ -28,6 +28,7 @@ ROUND_SECONDS = 300
 WHITE = 170  # every colour channel at least this bright
 # Two looks at the same digit correlate above 0.95; different digits fall below 0.9.
 SAME_DIGIT = 0.92
+MIN_MATCH = 0.75
 
 
 @dataclass(frozen=True)
@@ -150,3 +151,21 @@ def learn_digits(samples: Sequence[Sample], *, min_examples: int = 3) -> NDArray
         raise ValueError(f"the countdown never showed enough of the digits {missing}")
     templates: NDArray[np.float32] = (sums / counts[:, None, None]).astype(np.float32)
     return templates
+
+
+def read_digit(glyph: Glyph, templates: NDArray[np.float32]) -> int | None:
+    """The digit a glyph shows, or None if it looks like none of them."""
+    scores = [_correlation(glyph, template) for template in templates]
+    best = int(np.argmax(scores))
+    return best if scores[best] >= MIN_MATCH else None
+
+
+def read_clock(sample: Sample, templates: NDArray[np.float32]) -> int | None:
+    """Seconds left in the round, or None for a reading no clock can show."""
+    minutes = read_digit(sample.minutes, templates)
+    tens = read_digit(sample.tens, templates)
+    units = read_digit(sample.units, templates)
+    if minutes is None or tens is None or units is None or tens > 5:
+        return None
+    remaining = minutes * 60 + tens * 10 + units
+    return remaining if remaining <= ROUND_SECONDS else None

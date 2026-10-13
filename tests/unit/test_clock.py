@@ -3,7 +3,15 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from fightprob.video.clock import ROUND_SECONDS, Region, Sample, learn_digits, split_clock
+from fightprob.video.clock import (
+    ROUND_SECONDS,
+    Region,
+    Sample,
+    learn_digits,
+    read_clock,
+    read_digit,
+    split_clock,
+)
 
 Frame = NDArray[np.uint8]
 DIGIT_X = (24, 50, 68)  # where the three digits start, as in the broadcast bar
@@ -66,9 +74,35 @@ def test_a_crop_without_a_whole_clock_has_no_reading() -> None:
     assert split_clock(no_colon) is None
 
 
+def test_digits_are_learned_from_the_countdown_alone() -> None:
+    samples = _samples(_countdown(100.0, 300, 255))
+    templates = learn_digits(samples)
+    assert templates.shape == (10, 16, 12)
+    for digit in range(10):
+        glyphs = split_clock(_clock(digit))  # the clock at 0:0d ends in that digit
+        assert glyphs is not None
+        assert read_digit(glyphs[2], templates) == digit
+    # Every sample is then read back as the time it was drawn with.
+    assert [read_clock(sample, templates) for sample in samples] == [
+        remaining for _, remaining in _countdown(100.0, 300, 255)
+    ]
+
+
 def test_a_countdown_too_short_to_show_every_digit_is_refused() -> None:
     with pytest.raises(ValueError, match="never showed enough"):
         learn_digits(_samples(_countdown(0.0, 300, 293)))
     # A frozen clock has no changes to learn from either.
     with pytest.raises(ValueError, match="never showed enough"):
         learn_digits(_samples([(tick / 10, 300) for tick in range(300)]))
+
+
+def test_impossible_readings_are_rejected() -> None:
+    samples = _samples(_countdown(0.0, 300, 255))
+    templates = learn_digits(samples)
+    six, seven, zero = (templates[digit] for digit in (6, 7, 0))
+    assert read_clock(Sample(0.0, zero, seven, zero), templates) is None  # 0:70
+    assert read_clock(Sample(0.0, six, zero, zero), templates) is None  # 6:00
+    assert read_clock(Sample(0.0, zero, zero, zero), templates) == 0
+    blank = np.zeros_like(zero)
+    assert read_digit(blank, templates) is None
+    assert read_clock(Sample(0.0, zero, blank, zero), templates) is None

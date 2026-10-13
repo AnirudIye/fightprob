@@ -251,6 +251,56 @@ def _video_positions(args: argparse.Namespace) -> int:
     return 0
 
 
+def _video_identity(args: argparse.Namespace) -> int:
+    """Which fighter is which in the stored poses, and how far shorts and tape agree."""
+    from fightprob.video.identity import identify
+    from fightprob.video.poses import Poses
+
+    parts = (
+        dict(pl.read_csv(args.split).select("video_id", "part").iter_rows())
+        if args.split.exists()
+        else {}
+    )
+    rows = []
+    for folder in sorted(args.derived.iterdir()):
+        if not (folder / "poses.npz").exists():
+            continue
+        try:
+            poses = Poses.load(folder / "poses.npz")
+        except ValueError as error:
+            print(f"{folder.name}: left out ({error})")
+            continue
+        who = identify(poses)
+        rows.append(
+            {
+                "fight": folder.name,
+                "part": parts.get(folder.name, ""),
+                "frames": len(poses.video_s),
+                "named": float((who.red >= 0).mean()),
+                "followed": who.followed,
+                "agreement": who.agreement,
+                "apart": who.apart,
+            }
+        )
+    if not rows:
+        print(f"no fight with stored poses under {args.derived}; run `video batch` first")
+        return 1
+    table = pl.DataFrame(rows)
+    with pl.Config(tbl_rows=-1, tbl_cols=12, tbl_width_chars=160, tbl_hide_dataframe_shape=True):
+        print(table.with_columns(pl.col("named", "followed", "agreement", "apart").round(3)))
+    for part, chosen in table.group_by("part", maintain_order=True):
+        judged = chosen.filter(pl.col("agreement").is_not_nan())
+        weight = (judged["frames"] * judged["named"]).to_numpy()
+        agreed = float(np.average(judged["agreement"].to_numpy(), weights=weight))
+        named = float(np.average(chosen["named"].to_numpy(), weights=chosen["frames"].to_numpy()))
+        print(
+            f"{part[0] or 'every fight'}: {chosen.height} fights; shorts and tape agree in "
+            f"{100 * agreed:.1f}% of the frames where both were seen; a fighter is named in "
+            f"{100 * named:.0f}% of all frames"
+        )
+    return 0
+
+
 def _video_timeline(args: argparse.Namespace) -> int:
     """Rounds from the fight clock and seconds in each position, beside the official split."""
     from fightprob.video import clock, position
@@ -1251,6 +1301,13 @@ def main(argv: list[str] | None = None) -> int:
         help="choose thresholds on one part of --split and score them on the other",
     )
     positions.set_defaults(func=_video_positions)
+
+    identity = video_commands.add_parser(
+        "identity", help="which fighter is which in the stored poses, by shorts and by tape"
+    )
+    identity.add_argument("--derived", type=Path, default=Path("data/video/derived"))
+    identity.add_argument("--split", type=Path, default=Path("corpus/position_split.csv"))
+    identity.set_defaults(func=_video_identity)
 
     add_edge_commands(groups)
 

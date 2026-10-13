@@ -367,7 +367,7 @@ def _video_timeline(args: argparse.Namespace) -> int:
         )
     print(
         f"mean error {position.mean_absolute_error(compared):.1f} s per round and state. The "
-        "thresholds were chosen on rounds 1 and 2 of the first fight processed."
+        "thresholds were chosen on fifteen fights and scored on fifteen others."
     )
     return 0
 

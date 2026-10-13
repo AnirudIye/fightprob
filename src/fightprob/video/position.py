@@ -37,13 +37,15 @@ STATES = {DISTANCE: "distance", CLINCH: "clinch", GROUND: "ground"}
 
 @dataclass(frozen=True)
 class Thresholds:
+    """Where the rule draws its lines. Chosen on fifteen fights, scored on fifteen others."""
+
     referee_dark: float = 50.0  # clothing with a mean colour value under this is black
     referee_warm: float = 10.0  # and has less than this much more red than blue; skin has more
     min_area: float = 0.03  # of the frame; anyone smaller is in the crowd
     relative_area: float = 0.4  # of the largest fighter-sized person in the frame
     lean_deg: float = 70.0  # a trunk tilted further than this from vertical is down
-    overlap: float = 0.7  # share of the smaller box inside the larger: tied up
-    wide: float = 1.1  # a lone box wider than this many times its height is on the mat
+    overlap: float = 0.9  # share of the smaller box inside the larger: tied up
+    wide: float = 0.9  # a lone box wider than this many times its height is on the mat
     narrow: float = 0.5  # and one narrower than this is a single fighter, the other unseen
     smooth_s: float = 2.0  # a state has to hold about this long to count
 

@@ -137,11 +137,11 @@ def test_the_referee_and_the_crowd_are_not_fighter_sized() -> None:
 
 def test_frames_are_sorted_into_distance_clinch_and_ground() -> None:
     referee = _someone((550, 100, 700, 700), upper=BLACK, lower=BLACK)
-    merged_standing = _someone((400, 100, 700, 700))  # one tall box holding both fighters
+    merged_standing = _someone((350, 100, 750, 700))  # one tall box holding both fighters
     merged_down = _someone((300, 400, 900, 700))  # one wide box
     frames = [
         [_someone(LEFT), _someone(RIGHT), referee],  # two apart
-        [_someone(LEFT), _someone((230, 180, 420, 640))],  # one box mostly inside the other
+        [_someone(LEFT), _someone((230, 180, 400, 640))],  # one box wholly inside the other
         [merged_standing, referee, _someone(FAN)],  # tied up on the feet
         [merged_down, referee],  # tied up on the mat
         [_someone(LEFT), _someone(RIGHT, lean_deg=80)],  # one of two is down

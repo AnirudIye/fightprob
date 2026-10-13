@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import cv2
 import numpy as np
 import pytest
@@ -12,6 +14,7 @@ from fightprob.video.clock import (
     locate,
     read_clock,
     read_digit,
+    sample_video,
     split_clock,
 )
 
@@ -128,3 +131,22 @@ def test_rounds_are_found_from_readings_that_agree_on_when_the_round_began() -> 
         assert where[0] == number and where[1] == pytest.approx(elapsed, abs=0.1)
     assert locate(spans, 316.0) is None  # the break
     assert locate(spans, 5.0) is None  # before the bell
+
+
+def test_a_video_file_is_sampled_frame_by_frame(tmp_path: Path) -> None:
+    # A tiny video whose whole frame is the clock: fifty seconds at ten frames a second.
+    path = tmp_path / "clock.avi"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter.fourcc(*"MJPG"), 10.0, (100, 53))
+    if not writer.isOpened():
+        pytest.skip("this OpenCV build cannot write a test video")
+    shown = [remaining for remaining in range(300, 250, -1) for _ in range(10)]
+    for remaining in shown:
+        writer.write(_clock(remaining))
+    writer.release()
+    samples = sample_video(str(path), Region(0.0, 0.0, 1.0, 1.0), stride=2)
+    assert len(samples) == len(shown) // 2
+    assert samples[1].video_s == pytest.approx(0.2)
+    templates = learn_digits(samples)
+    assert [read_clock(sample, templates) for sample in samples] == shown[::2]
+    with pytest.raises(ValueError, match="cannot open"):
+        sample_video(str(tmp_path / "missing.avi"))

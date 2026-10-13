@@ -245,3 +245,24 @@ def locate(spans: Sequence[RoundSpan], video_s: float) -> tuple[int, float] | No
         if span.first_s <= video_s <= span.last_s:
             return span.number, span.elapsed(video_s)
     return None
+
+
+def sample_video(path: str, region: Region = UFC_BAR, *, stride: int = 3) -> list[Sample]:
+    """Look at the clock on every `stride`-th frame of a video file."""
+    capture = cv2.VideoCapture(path)
+    if not capture.isOpened():
+        raise ValueError(f"cannot open {path}")
+    fps = capture.get(cv2.CAP_PROP_FPS)
+    samples = []
+    index = 0
+    while capture.grab():
+        if index % stride == 0:
+            ok, frame = capture.retrieve()
+            if not ok:
+                break
+            glyphs = split_clock(region.crop(frame))
+            if glyphs is not None:
+                samples.append(Sample(index / fps, *glyphs))
+        index += 1
+    capture.release()
+    return samples

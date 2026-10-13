@@ -16,7 +16,7 @@ from fightprob.video.poses import (
     Poses,
     patch_colour,
 )
-from fightprob.video.position import trunk_lean
+from fightprob.video.position import Thresholds, fighter_sized, trunk_lean
 
 Box = tuple[float, float, float, float]
 SKIN, BLACK = 120.0, 20.0
@@ -85,6 +85,20 @@ def test_trunk_lean_is_measured_from_upright() -> None:
     lean = trunk_lean(poses)
     assert lean[0, 0] == pytest.approx(0, abs=1e-4) and lean[0, 1] == pytest.approx(90, abs=1e-4)
     assert np.isnan(lean[0, 2])
+
+
+def test_the_referee_and_the_crowd_are_not_fighter_sized() -> None:
+    referee = _someone((500, 100, 700, 700), upper=BLACK, lower=BLACK)
+    black_top = _someone(RIGHT, upper=BLACK, lower=SKIN)  # a fighter in a dark top shows skin
+    poses = _poses([[_someone(LEFT), referee, _someone(FAN)], [black_top, referee, _someone(FAN)]])
+    assert fighter_sized(poses, Thresholds()).tolist() == [[True, False, False]] * 2
+    # A dark upper body with the legs out of view is still taken for the referee.
+    cropped = _poses([[_someone(LEFT), _someone((500, 100, 700, 700), upper=BLACK, lower=np.nan)]])
+    assert fighter_sized(cropped, Thresholds()).tolist() == [[True, False]]
+    # Someone much smaller than the largest fighter is set aside even when not tiny.
+    small = _poses([[_someone((100, 100, 700, 700)), _someone((800, 300, 950, 600))]])
+    assert fighter_sized(small, Thresholds()).tolist() == [[True, False]]
+    assert fighter_sized(small, Thresholds(relative_area=0.1)).tolist() == [[True, True]]
 
 
 def test_patch_colour_is_the_median_inside_the_keypoints() -> None:

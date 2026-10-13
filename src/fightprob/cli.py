@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date, timedelta
@@ -160,6 +161,93 @@ def _video_batch(args: argparse.Namespace) -> int:
             flush=True,
         )
     print(f"{len(videos)} videos: clock read on {read}, agreeing with the record on {agreed}")
+    return 0
+
+
+def _video_positions(args: argparse.Namespace) -> int:
+    """Seconds in each position from the stored poses of every fight, against UFC's own."""
+    from fightprob.video import clock, position
+    from fightprob.video.poses import Poses
+
+    position_rounds = pl.read_parquet(args.processed / "position_rounds.parquet")
+    fight_dates = pl.read_parquet(args.processed / "fights.parquet")
+    dates = dict(fight_dates.select("fight_id", "event_date").iter_rows())
+    dated = []
+    for folder in sorted(args.derived.iterdir()):
+        if not ((folder / "clock.json").exists() and (folder / "poses.npz").exists()):
+            continue
+        notes = json.loads((folder / "clock.json").read_text())
+        fight_id = notes.get("fight_id")
+        official = position.official_seconds(position_rounds, fight_id) if fight_id else None
+        if not notes.get("agrees") or official is None or official.height == 0:
+            print(f"{folder.name}: left out (clock against the record, or no official seconds)")
+            continue
+        lengths = clock.round_lengths(clock.load_rounds(folder / "clock.json"))
+        try:
+            poses = Poses.load(folder / "poses.npz")
+        except ValueError as error:
+            print(f"{folder.name}: left out ({error})")
+            continue
+        watched = position.Watched(folder.name, poses, lengths, official)
+        dated.append((dates[fight_id], watched))
+    fights = [fight for _, fight in sorted(dated, key=lambda pair: (pair[0], pair[1].name))]
+    if not fights:
+        print(f"no fight with stored poses under {args.derived}; run `video batch` first")
+        return 1
+    shares = position.typical_shares(position_rounds)
+
+    def report(
+        label: str,
+        chosen: Sequence[position.Watched],
+        thresholds: position.Thresholds | None = None,
+    ) -> pl.DataFrame:
+        compared = position.errors(chosen, thresholds)
+        states = ", ".join(
+            f"{name} {compared[f'{name}_error_s'].abs().to_numpy().mean():.1f}"
+            for name in position.STATES.values()
+        )
+        print(
+            f"{label}: {len(chosen)} fights, {compared.height} rounds, mean error "
+            f"{position.mean_absolute_error(compared):.1f} s per round and state ({states}); "
+            f"guessing the average round's split misses by "
+            f"{position.typical_error(compared, shares):.1f} s"
+        )
+        return compared
+
+    compared = report("default thresholds, every fight", fights)
+    per_fight = compared.group_by("fight", maintain_order=True).agg(
+        rounds=pl.len(),
+        seen_share=pl.col("seen_share").mean().round(2),
+        error_s=pl.mean_horizontal(
+            [pl.col(f"{name}_error_s").abs() for name in position.STATES.values()]
+        )
+        .mean()
+        .round(1),
+        **{
+            f"{name}_bias_s": pl.col(f"{name}_error_s").mean().round(1)
+            for name in position.STATES.values()
+        },
+    )
+    with pl.Config(tbl_rows=-1, tbl_cols=12, tbl_width_chars=160, tbl_hide_dataframe_shape=True):
+        print(per_fight)
+    if not args.choose:
+        return 0
+    # The split file says which fights choose the thresholds and which only score them.
+    parts = dict(pl.read_csv(args.split).select("video_id", "part").iter_rows())
+    picking = [fight for fight in fights if parts.get(fight.name) == "choose"]
+    scoring = [fight for fight in fights if parts.get(fight.name) == "score"]
+    if not picking or not scoring:
+        print(f"{args.split} names no stored fight for one of its two parts")
+        return 1
+    thresholds, _ = position.choose(picking)
+    print(
+        f"chosen on {len(picking)} fights: lean {thresholds.lean_deg}, overlap "
+        f"{thresholds.overlap}, wide {thresholds.wide}, narrow {thresholds.narrow}, "
+        f"relative area {thresholds.relative_area}"
+    )
+    report("  on the fights that chose them", picking, thresholds)
+    report("  on the fights kept apart", scoring, thresholds)
+    report("  default thresholds on the fights kept apart", scoring)
     return 0
 
 
@@ -1150,6 +1238,19 @@ def main(argv: list[str] | None = None) -> int:
     batch.add_argument("--stride", type=int, default=3, help="use every Nth frame")
     batch.add_argument("--refresh", action="store_true", help="redo the stored poses")
     batch.set_defaults(func=_video_batch)
+
+    positions = video_commands.add_parser(
+        "positions", help="seconds in each position from stored poses, against UFC's own"
+    )
+    positions.add_argument("--derived", type=Path, default=Path("data/video/derived"))
+    positions.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED_DIR)
+    positions.add_argument("--split", type=Path, default=Path("corpus/position_split.csv"))
+    positions.add_argument(
+        "--choose",
+        action="store_true",
+        help="choose thresholds on one part of --split and score them on the other",
+    )
+    positions.set_defaults(func=_video_positions)
 
     add_edge_commands(groups)
 

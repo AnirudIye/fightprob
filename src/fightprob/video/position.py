@@ -20,6 +20,7 @@ fights, so that they can be scored on fights they have not seen.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -203,3 +204,45 @@ def estimate(
     window = max(round(thresholds.smooth_s / step), 1) | 1
     states = smooth(frame_states(poses, thresholds), window)
     return seconds_by_round(poses, states, lengths)
+
+
+@dataclass(frozen=True)
+class Watched:
+    """One fight as the rule meets it: its poses, its round lengths and UFC's seconds."""
+
+    name: str
+    poses: Poses
+    lengths: dict[int, float]
+    official: pl.DataFrame
+
+
+def errors(fights: Sequence[Watched], thresholds: Thresholds | None = None) -> pl.DataFrame:
+    """Every round of these fights: estimated beside official seconds, with the errors."""
+    return pl.concat(
+        compare(estimate(fight.poses, fight.lengths, thresholds), fight.official).select(
+            pl.lit(fight.name).alias("fight"), pl.all()
+        )
+        for fight in fights
+    )
+
+
+def grid() -> list[Thresholds]:
+    """The settings tried when thresholds are chosen: a few values of each of five."""
+    return [
+        Thresholds(lean_deg=lean, overlap=overlap, wide=wide, narrow=narrow, relative_area=relative)
+        for lean in (55.0, 62.5, 70.0, 77.5)
+        for overlap in (0.6, 0.7, 0.8, 0.9)
+        for wide in (0.7, 0.9, 1.1, 1.3)
+        for narrow in (0.0, 0.4, 0.5, 0.6)
+        for relative in (0.25, 0.4, 0.55)
+    ]
+
+
+def choose(
+    fights: Sequence[Watched], candidates: Sequence[Thresholds] | None = None
+) -> tuple[Thresholds, float]:
+    """The setting with the smallest mean error over these fights' rounds, and that error."""
+    candidates = grid() if candidates is None else candidates
+    scored = [mean_absolute_error(errors(fights, candidate)) for candidate in candidates]
+    best = int(np.argmin(scored))
+    return candidates[best], scored[best]

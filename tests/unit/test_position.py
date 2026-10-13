@@ -28,9 +28,14 @@ from fightprob.video.position import (
     GROUND,
     UNSEEN,
     Thresholds,
+    Watched,
+    choose,
     compare,
+    errors,
+    estimate,
     fighter_sized,
     frame_states,
+    grid,
     mean_absolute_error,
     official_seconds,
     seconds_by_round,
@@ -213,6 +218,26 @@ def test_estimates_are_compared_with_the_official_seconds() -> None:
     assert compared["distance_error_s"].to_list() == [-10.0, -20.0]
     assert compared["clinch_error_s"].to_list() == [20.0, 20.0]
     assert mean_absolute_error(compared) == pytest.approx((10 + 20 + 20 + 20 + 10 + 0) / 6)
+
+
+def test_thresholds_are_chosen_by_their_error_against_the_official_seconds() -> None:
+    apart = [_someone(LEFT), _someone(RIGHT)]
+    touching = [_someone(LEFT), _someone((320, 150, 520, 650))]  # 40% shared
+    poses = _poses([apart] * 100 + [touching] * 100)
+    assert estimate(poses)["distance_s"].to_list() == [300.0]  # apart, at the default overlap
+    official = pl.DataFrame(
+        {"round": [1], "official_distance_s": [150.0], "official_clinch_s": [150.0],
+         "official_ground_s": [0.0]}
+    )  # fmt: skip
+    fight = Watched("one", poses, {1: 300.0}, official)
+    loose = Thresholds(overlap=0.3)
+    table = errors([fight, fight], loose)
+    assert table["fight"].to_list() == ["one", "one"]
+    assert mean_absolute_error(table) == pytest.approx(0.0, abs=1e-9)
+    assert mean_absolute_error(errors([fight])) == pytest.approx(100.0)
+    chosen, error = choose([fight], [Thresholds(), loose])
+    assert chosen == loose and error == pytest.approx(0.0, abs=1e-9)
+    assert len(grid()) == 768 and Thresholds() in grid()
 
 
 def test_patch_colour_is_the_median_inside_the_keypoints() -> None:

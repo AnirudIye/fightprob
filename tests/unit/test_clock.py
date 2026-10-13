@@ -7,9 +7,11 @@ from numpy.typing import NDArray
 
 from fightprob.video.clock import (
     ROUND_SECONDS,
+    UFC_BAR,
     Region,
     Sample,
     fight_clock,
+    find_bar,
     find_rounds,
     learn_digits,
     locate,
@@ -37,6 +39,13 @@ def _clock(remaining: int, *, clutter: bool = False, drop: int | None = None) ->
         crop[19:23, 0:5] = 255  # a logo's edge that looks like a colon: two stacked dots
         crop[30:34, 0:5] = 255
     return crop
+
+
+def _broadcast(remaining: int, top: int) -> Frame:
+    """A 720p frame with the clock drawn `top` pixels down, in the bar's column."""
+    frame = np.zeros((720, 1280, 3), np.uint8)
+    frame[top : top + 53, 590:690] = _clock(remaining)
+    return frame
 
 
 def _samples(readings: list[tuple[float, int]]) -> list[Sample]:
@@ -84,6 +93,20 @@ def test_a_colon_that_hangs_a_pixel_below_the_digits_is_still_a_clock() -> None:
     crop = _clock(187)
     crop[34, 43:47], crop[38, 43:47] = 30, 255  # the lower dot, one row further down
     assert split_clock(crop) is not None
+
+
+def test_the_bar_is_found_at_the_height_it_is_drawn() -> None:
+    frames = [_broadcast(remaining, 567) for remaining in (187, 186, 95, 12)]
+    region = find_bar(frames)
+    assert region is not None
+    assert region.top == pytest.approx(567 / 720, abs=0.015)
+    assert (region.left, region.right) == (UFC_BAR.left, UFC_BAR.right)
+    assert all(split_clock(region.crop(frame)) is not None for frame in frames)
+    # The rectangle measured on the first upload sits lower and misses this clock.
+    assert split_clock(UFC_BAR.crop(frames[0])) is None
+    # Two looks at a clock are too few to say where it is, and no clock is nowhere.
+    assert find_bar(frames[:2]) is None
+    assert find_bar([np.zeros((720, 1280, 3), np.uint8)] * 5) is None
 
 
 def test_digits_are_learned_from_the_countdown_alone() -> None:

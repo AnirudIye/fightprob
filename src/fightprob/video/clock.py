@@ -1,10 +1,11 @@
 """Read the fight clock from the broadcast bar and turn it into rounds.
 
-The bar shows the time left in the round as M:SS in a fixed place. Its digits are
-bright on a dark strip, so a threshold isolates them, and nothing needs installing to
-read them: the countdown itself says which shape is which digit. Whenever the tens of
-seconds change, the units have just gone from 0 to 9 and then fall by one each second,
-which labels every units digit seen in the next ten seconds.
+The bar shows the time left in the round as M:SS. Uploads draw the same bar at
+different heights, so its height is looked for first. The digits are bright on a dark
+strip, so a threshold isolates them, and nothing needs installing to read them: the
+countdown itself says which shape is which digit. Whenever the tens of seconds change,
+the units have just gone from 0 to 9 and then fall by one each second, which labels
+every units digit seen in the next ten seconds.
 
 With the clock read, each moment of video is either inside a round at a known time, or
 it is not live action (a replay, a break, the walkouts).
@@ -49,6 +50,7 @@ class Region:
 
 
 # Where the clock sits in the UFC broadcast bar of 2025: bottom centre, with a margin.
+# This is its height on the first upload measured; `find_bar` finds it on the others.
 UFC_BAR = Region(left=0.461, top=0.854, right=0.539, bottom=0.928)
 
 
@@ -103,6 +105,41 @@ def split_clock(crop: Image) -> tuple[Glyph, Glyph, Glyph] | None:
                 )
                 return minutes, tens, units
     return None
+
+
+def find_bar(
+    frames: Iterable[Image],
+    base: Region = UFC_BAR,
+    *,
+    lowest: float = 0.70,
+    highest: float = 0.93,
+    step: float = 0.01,
+    min_looks: int = 3,
+) -> Region | None:
+    """Where the clock sits in these frames: `base` moved up or down, or None if nowhere.
+
+    Uploads of the same broadcast draw the bar at different heights. A clock is found
+    wherever the rectangle holds the whole of the digits, which is a range of heights,
+    so the middle of the range that finds one most often is returned: there the digits
+    sit in the middle of the rectangle.
+    """
+    tall = base.bottom - base.top
+    tops = np.arange(lowest, min(highest, 1.0 - tall) + step / 2, step)
+    found = np.zeros(len(tops), int)
+    for frame in frames:
+        for index, top in enumerate(tops):
+            region = Region(base.left, float(top), base.right, float(top) + tall)
+            found[index] += split_clock(region.crop(frame)) is not None
+    best = int(found.max())
+    if best < min_looks:
+        return None
+    first = last = int(np.argmax(found))
+    while first > 0 and 2 * found[first - 1] >= best:
+        first -= 1
+    while last < len(tops) - 1 and 2 * found[last + 1] >= best:
+        last += 1
+    top = float(tops[first] + tops[last]) / 2
+    return Region(base.left, top, base.right, top + tall)
 
 
 def _correlation(first: Glyph, second: Glyph) -> float:

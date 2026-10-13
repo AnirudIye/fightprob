@@ -110,3 +110,18 @@ def frame_states(poses: Poses, thresholds: Thresholds | None = None) -> NDArray[
     states[alone] = np.where(wide | down_a, GROUND, CLINCH)[alone]
     states[pair] = np.where(down_a | down_b, GROUND, np.where(tied, CLINCH, DISTANCE))[pair]
     return states
+
+
+def smooth(states: NDArray[np.int_], window: int) -> NDArray[np.int_]:
+    """Replace each frame's state by the commonest seen state in a window around it.
+
+    Frames where nothing could be told take their neighbours' state, so a fighter
+    hidden for a moment does not end a clinch. A stretch with no seen frame in reach
+    stays unseen.
+    """
+    half = max(window // 2, 0)
+    counts = np.stack(
+        [np.convolve(states == state, np.ones(2 * half + 1), "same") for state in STATES]
+    )
+    best = np.array(list(STATES))[np.argmax(counts, axis=0)]
+    return np.where(counts.sum(axis=0) > 0, best, UNSEEN)

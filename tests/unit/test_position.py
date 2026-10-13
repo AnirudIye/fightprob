@@ -24,6 +24,7 @@ from fightprob.video.position import (
     Thresholds,
     fighter_sized,
     frame_states,
+    smooth,
     trunk_lean,
 )
 
@@ -138,6 +139,17 @@ def test_thresholds_move_the_lines() -> None:
     squat = _poses([[_someone((300, 300, 720, 700))]])  # 1.05 times wider than tall
     assert frame_states(squat).tolist() == [CLINCH]
     assert frame_states(squat, Thresholds(wide=1.0)).tolist() == [GROUND]
+
+
+def test_smoothing_drops_flickers_and_fills_short_gaps() -> None:
+    states = np.array([DISTANCE] * 10 + [GROUND] + [DISTANCE] * 4 + [UNSEEN] * 2 + [CLINCH] * 10)
+    smoothed = smooth(states, 5)
+    assert smoothed[10] == DISTANCE  # a one-frame flicker
+    assert (smoothed != UNSEEN).all()  # the gap takes its neighbours' state
+    assert smoothed[:13].tolist() == [DISTANCE] * 13 and smoothed[-8:].tolist() == [CLINCH] * 8
+    nothing = smooth(np.array([UNSEEN] * 9), 5)
+    assert (nothing == UNSEEN).all()
+    assert smooth(states, 1).tolist() == states.tolist()
 
 
 def test_patch_colour_is_the_median_inside_the_keypoints() -> None:

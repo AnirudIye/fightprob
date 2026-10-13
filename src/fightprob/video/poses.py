@@ -14,9 +14,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import cv2
 import numpy as np
 from numpy.typing import NDArray
 
+from fightprob.video.clock import RoundSpan, locate
 from fightprob.video.models import MODELS
 
 Array = NDArray[np.float32]
@@ -112,3 +114,68 @@ def load_tools(
     detect = load(YOLOX, detector, lambda m: m(probe))
     estimate = load(RTMPose, pose, lambda m: m(probe, bboxes=[[0, 0, 640, 480]]))
     return detect, estimate
+
+
+def extract(
+    video: Path,
+    spans: Sequence[RoundSpan],
+    detect: Callable[[NDArray[Any]], Any],
+    estimate: Callable[..., Any],
+    *,
+    stride: int = 3,
+    people: int = 3,
+    log: Callable[[str], None] | None = None,
+) -> Poses:
+    """Poses of the largest `people` persons on every `stride`-th frame inside a round."""
+    capture = cv2.VideoCapture(str(video))
+    if not capture.isOpened():
+        raise ValueError(f"cannot open {video}")
+    fps = capture.get(cv2.CAP_PROP_FPS)
+    width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    rows: list[tuple[float, int, float, Array, Array, Array, Array, Array]] = []
+    index = 0
+    while capture.grab():
+        video_s = index / fps
+        where = locate(spans, video_s) if index % stride == 0 else None
+        index += 1
+        if where is None:
+            continue
+        ok, frame = capture.retrieve()
+        if not ok:
+            break
+        boxes = np.full((people, 4), np.nan, np.float32)
+        keypoints = np.full((people, KEYPOINTS, 2), np.nan, np.float32)
+        scores = np.full((people, KEYPOINTS), np.nan, np.float32)
+        shorts = np.full((people, 3), np.nan, np.float32)
+        upper = np.full((people, 3), np.nan, np.float32)
+        found = np.asarray(detect(frame), np.float32).reshape(-1, 4)
+        if len(found):
+            areas = (found[:, 2] - found[:, 0]) * (found[:, 3] - found[:, 1])
+            found = found[np.argsort(-areas)[:people]]
+            points, confidence = estimate(frame, bboxes=found)
+            count = len(found)
+            boxes[:count], keypoints[:count], scores[:count] = found, points, confidence
+            for person in range(count):
+                lower_body = (L_HIP, R_HIP, L_KNEE, R_KNEE)
+                trunk = (L_SHOULDER, R_SHOULDER, L_HIP, R_HIP)
+                shorts[person] = patch_colour(frame, points[person], confidence[person], lower_body)
+                upper[person] = patch_colour(frame, points[person], confidence[person], trunk)
+        rows.append((video_s, where[0], where[1], boxes, keypoints, scores, shorts, upper))
+        if log is not None and len(rows) % 2000 == 0:
+            log(f"{len(rows)} frames, round {where[0]} at {where[1]:.0f} s")
+    capture.release()
+    if not rows:
+        raise ValueError("no frame of the video falls inside a round")
+    return Poses(
+        video_s=np.array([row[0] for row in rows]),
+        round=np.array([row[1] for row in rows], np.int32),
+        elapsed_s=np.array([row[2] for row in rows]),
+        boxes=np.stack([row[3] for row in rows]),
+        keypoints=np.stack([row[4] for row in rows]),
+        scores=np.stack([row[5] for row in rows]),
+        shorts=np.stack([row[6] for row in rows]),
+        upper=np.stack([row[7] for row in rows]),
+        width=width,
+        height=height,
+    )

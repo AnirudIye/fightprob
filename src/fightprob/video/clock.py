@@ -237,3 +237,11 @@ def find_rounds(
             )
         )
     return spans
+
+
+def locate(spans: Sequence[RoundSpan], video_s: float) -> tuple[int, float] | None:
+    """The round and seconds elapsed at a moment of video, or None between rounds."""
+    for span in spans:
+        if span.first_s <= video_s <= span.last_s:
+            return span.number, span.elapsed(video_s)
+    return None

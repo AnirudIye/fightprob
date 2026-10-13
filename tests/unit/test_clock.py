@@ -9,6 +9,7 @@ from fightprob.video.clock import (
     Sample,
     find_rounds,
     learn_digits,
+    locate,
     read_clock,
     read_digit,
     split_clock,
@@ -121,3 +122,9 @@ def test_rounds_are_found_from_readings_that_agree_on_when_the_round_began() -> 
     assert one.start_s == pytest.approx(10.0, abs=0.1) and one.lowest_remaining == 0
     assert one.length_s == 300 and one.readings == len(first)
     assert two.start_s == pytest.approx(322.0, abs=0.1) and two.length_s == 180
+    for video_s, number, elapsed in ((70.0, 1, 60.0), (400.0, 2, 78.0)):
+        where = locate(spans, video_s)
+        assert where is not None
+        assert where[0] == number and where[1] == pytest.approx(elapsed, abs=0.1)
+    assert locate(spans, 316.0) is None  # the break
+    assert locate(spans, 5.0) is None  # before the bell

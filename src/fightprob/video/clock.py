@@ -77,6 +77,7 @@ def split_clock(crop: Image) -> tuple[Glyph, Glyph, Glyph] | None:
     count, _, stats, _ = cv2.connectedComponentsWithStats(white, connectivity=8)
     boxes = [tuple(int(value) for value in stats[index]) for index in range(1, count)]
     height = crop.shape[0]
+    slack = max(1, round(0.04 * height))  # a dot's soft edge can hang a pixel past the digits
     dots = [box for box in boxes if box[2] <= 0.12 * height and box[3] <= 0.12 * height]
     dots = [box for box in dots if box[4] >= 4]
     tall = [
@@ -87,7 +88,9 @@ def split_clock(crop: Image) -> tuple[Glyph, Glyph, Glyph] | None:
             if abs(upper[0] - lower[0]) > 1 or not 0 < lower[1] - upper[1] <= 0.3 * height:
                 continue
             colon_x, colon_top, colon_bottom = upper[0], upper[1], lower[1] + lower[3]
-            beside = [b for b in tall if b[1] <= colon_top and b[1] + b[3] >= colon_bottom]
+            beside = [
+                b for b in tall if b[1] <= colon_top + slack and b[1] + b[3] >= colon_bottom - slack
+            ]
             left = [
                 b
                 for b in beside

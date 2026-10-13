@@ -80,6 +80,12 @@ def test_a_crop_without_a_whole_clock_has_no_reading() -> None:
     assert split_clock(no_colon) is None
 
 
+def test_a_colon_that_hangs_a_pixel_below_the_digits_is_still_a_clock() -> None:
+    crop = _clock(187)
+    crop[34, 43:47], crop[38, 43:47] = 30, 255  # the lower dot, one row further down
+    assert split_clock(crop) is not None
+
+
 def test_digits_are_learned_from_the_countdown_alone() -> None:
     samples = _samples(_countdown(100.0, 300, 255))
     templates = learn_digits(samples)

@@ -11,9 +11,10 @@ people. Tied up, standing or on the mat, they are nearly always found as one. So
 - two that mostly overlap, or one alone that is taller than wide: clinch;
 - anyone whose trunk is far from upright, or one alone that is wider than tall: ground.
 
-The referee is set aside by dress (dark above and below, where fighters show skin), and
-spectators by size. The thresholds were chosen on the first two rounds of the one
-fight processed so far and scored on its other three. They have not seen another fight.
+The referee is set aside by dress (black cloth above and dark below, where a fighter's
+skin, however dark, is redder than it is blue), and spectators by size. The thresholds
+were first chosen on two rounds of one fight. `choose` picks them again on any set of
+fights, so that they can be scored on fights they have not seen.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ STATES = {DISTANCE: "distance", CLINCH: "clinch", GROUND: "ground"}
 @dataclass(frozen=True)
 class Thresholds:
     referee_dark: float = 50.0  # clothing with a mean colour value under this is black
+    referee_warm: float = 10.0  # and has less than this much more red than blue; skin has more
     min_area: float = 0.03  # of the frame; anyone smaller is in the crowd
     relative_area: float = 0.4  # of the largest fighter-sized person in the frame
     lean_deg: float = 70.0  # a trunk tilted further than this from vertical is down
@@ -64,15 +66,20 @@ def fighter_sized(poses: Poses, thresholds: Thresholds) -> NDArray[np.bool_]:
     """Per frame and person: big enough to be a fighter and not dressed like the referee.
 
     A referee is dark above and below. Fighters show skin, so a person is set aside
-    only when every colour seen on them is dark.
+    only when every colour seen on them is dark, and the upper body is not skin: dark
+    skin under arena lights is as dark as a black shirt, but it is warm where cloth is
+    neutral.
     """
     boxes = poses.boxes.astype(float)
     area = (boxes[..., 2] - boxes[..., 0]) * (boxes[..., 3] - boxes[..., 1])
     share = area / (poses.width * poses.height)
     upper, lower = poses.upper.mean(axis=2), poses.shorts.mean(axis=2)
+    warmth = poses.upper[..., 2] - poses.upper[..., 0]  # red minus blue; stored blue first
     with np.errstate(invalid="ignore"):
-        referee = (np.nan_to_num(upper, nan=255.0) < thresholds.referee_dark) & (
-            np.nan_to_num(lower, nan=0.0) < thresholds.referee_dark
+        referee = (
+            (np.nan_to_num(upper, nan=255.0) < thresholds.referee_dark)
+            & (np.nan_to_num(warmth, nan=255.0) < thresholds.referee_warm)
+            & (np.nan_to_num(lower, nan=0.0) < thresholds.referee_dark)
         )
         candidate = ~np.isnan(share) & ~referee & (share >= thresholds.min_area)
     sizes = np.where(candidate, share, 0.0)

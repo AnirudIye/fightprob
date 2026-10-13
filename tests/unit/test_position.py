@@ -39,6 +39,7 @@ from fightprob.video.position import (
 )
 
 Box = tuple[float, float, float, float]
+Tone = float | tuple[float, float, float]  # one grey level, or blue, green and red
 SKIN, BLACK = 120.0, 20.0
 
 
@@ -48,13 +49,13 @@ class Someone:
 
     box: Box
     lean: float = 0.0
-    upper: float = SKIN
-    lower: float = SKIN
+    upper: Tone = SKIN
+    lower: Tone = SKIN
     seen: bool = True
 
 
 def _someone(
-    box: Box, *, lean_deg: float = 0.0, upper: float = SKIN, lower: float = SKIN, seen: bool = True
+    box: Box, *, lean_deg: float = 0.0, upper: Tone = SKIN, lower: Tone = SKIN, seen: bool = True
 ) -> Someone:
     return Someone(box, lean_deg, upper, lower, seen)
 
@@ -113,6 +114,11 @@ def test_the_referee_and_the_crowd_are_not_fighter_sized() -> None:
     black_top = _someone(RIGHT, upper=BLACK, lower=SKIN)  # a fighter in a dark top shows skin
     poses = _poses([[_someone(LEFT), referee, _someone(FAN)], [black_top, referee, _someone(FAN)]])
     assert fighter_sized(poses, Thresholds()).tolist() == [[True, False, False]] * 2
+    # Dark skin under the lights is as dark as the referee's shirt, but redder than it is blue.
+    dark_skin = _someone(RIGHT, upper=(28.0, 38.0, 55.0), lower=BLACK)
+    assert fighter_sized(_poses([[dark_skin, referee]]), Thresholds()).tolist() == [[True, False]]
+    cold = Thresholds(referee_warm=40.0)  # with no test of warmth, that fighter is lost
+    assert fighter_sized(_poses([[dark_skin, referee]]), cold).tolist() == [[False, False]]
     # A dark upper body with the legs out of view is still taken for the referee.
     cropped = _poses([[_someone(LEFT), _someone((500, 100, 700, 700), upper=BLACK, lower=np.nan)]])
     assert fighter_sized(cropped, Thresholds()).tolist() == [[True, False]]

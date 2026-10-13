@@ -1,0 +1,74 @@
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+from fightprob.video.poses import KEYPOINTS, L_HIP, L_SHOULDER, R_HIP, R_SHOULDER, Poses
+
+Box = tuple[float, float, float, float]
+SKIN, BLACK = 120.0, 20.0
+
+
+@dataclass(frozen=True)
+class Someone:
+    """A person in a box, with a trunk tilted `lean` degrees from upright and two tones."""
+
+    box: Box
+    lean: float = 0.0
+    upper: float = SKIN
+    lower: float = SKIN
+    seen: bool = True
+
+
+def _someone(
+    box: Box, *, lean_deg: float = 0.0, upper: float = SKIN, lower: float = SKIN, seen: bool = True
+) -> Someone:
+    return Someone(box, lean_deg, upper, lower, seen)
+
+
+def _poses(frames: list[list[Someone]], rounds: list[int] | None = None) -> Poses:
+    count, people = len(frames), max(max(len(frame) for frame in frames), 1)
+    boxes = np.full((count, people, 4), np.nan, np.float32)
+    keypoints = np.full((count, people, KEYPOINTS, 2), np.nan, np.float32)
+    scores = np.full((count, people, KEYPOINTS), np.nan, np.float32)
+    upper = np.full((count, people, 3), np.nan, np.float32)
+    shorts = np.full((count, people, 3), np.nan, np.float32)
+    for index, frame in enumerate(frames):
+        for person, spec in enumerate(frame):
+            x1, y1, x2, y2 = spec.box
+            boxes[index, person] = (x1, y1, x2, y2)
+            angle = np.radians(spec.lean)
+            hip = ((x1 + x2) / 2, (y1 + y2) / 2)
+            shoulder = (hip[0] + 100 * np.sin(angle), hip[1] - 100 * np.cos(angle))
+            points = np.zeros((KEYPOINTS, 2), np.float32)
+            for left, right, (x, y) in ((L_HIP, R_HIP, hip), (L_SHOULDER, R_SHOULDER, shoulder)):
+                points[left], points[right] = (x - 20, y), (x + 20, y)
+            keypoints[index, person] = points
+            scores[index, person] = 0.9 if spec.seen else 0.1
+            upper[index, person], shorts[index, person] = spec.upper, spec.lower
+    return Poses(
+        video_s=np.arange(count) / 10,
+        round=np.array(rounds or [1] * count, np.int32),
+        elapsed_s=np.arange(count) / 10,
+        boxes=boxes,
+        keypoints=keypoints,
+        scores=scores,
+        shorts=shorts,
+        upper=upper,
+        width=1280,
+        height=720,
+    )
+
+
+LEFT: Box = (200, 150, 400, 650)
+RIGHT: Box = (800, 150, 1000, 650)
+FAN: Box = (1100, 300, 1160, 380)
+
+
+def test_poses_survive_a_round_trip_to_disk(tmp_path: Path) -> None:
+    poses = _poses([[_someone(LEFT), _someone(RIGHT)]] * 3, [1, 1, 2])
+    poses.save(tmp_path / "derived" / "poses.npz")
+    again = Poses.load(tmp_path / "derived" / "poses.npz")
+    assert (again.width, again.height) == (1280, 720)
+    assert again.round.tolist() == [1, 1, 2]
+    assert np.array_equal(again.keypoints, poses.keypoints, equal_nan=True)

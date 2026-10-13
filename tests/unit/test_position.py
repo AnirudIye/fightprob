@@ -16,7 +16,16 @@ from fightprob.video.poses import (
     Poses,
     patch_colour,
 )
-from fightprob.video.position import Thresholds, fighter_sized, trunk_lean
+from fightprob.video.position import (
+    CLINCH,
+    DISTANCE,
+    GROUND,
+    UNSEEN,
+    Thresholds,
+    fighter_sized,
+    frame_states,
+    trunk_lean,
+)
 
 Box = tuple[float, float, float, float]
 SKIN, BLACK = 120.0, 20.0
@@ -99,6 +108,36 @@ def test_the_referee_and_the_crowd_are_not_fighter_sized() -> None:
     small = _poses([[_someone((100, 100, 700, 700)), _someone((800, 300, 950, 600))]])
     assert fighter_sized(small, Thresholds()).tolist() == [[True, False]]
     assert fighter_sized(small, Thresholds(relative_area=0.1)).tolist() == [[True, True]]
+
+
+def test_frames_are_sorted_into_distance_clinch_and_ground() -> None:
+    referee = _someone((550, 100, 700, 700), upper=BLACK, lower=BLACK)
+    merged_standing = _someone((400, 100, 700, 700))  # one tall box holding both fighters
+    merged_down = _someone((300, 400, 900, 700))  # one wide box
+    frames = [
+        [_someone(LEFT), _someone(RIGHT), referee],  # two apart
+        [_someone(LEFT), _someone((230, 180, 420, 640))],  # one box mostly inside the other
+        [merged_standing, referee, _someone(FAN)],  # tied up on the feet
+        [merged_down, referee],  # tied up on the mat
+        [_someone(LEFT), _someone(RIGHT, lean_deg=80)],  # one of two is down
+        [_someone(LEFT, lean_deg=75), referee],  # a lone tall box whose trunk is flat
+        [referee, _someone(FAN)],  # no fighter in view
+        [],
+    ]
+    states = frame_states(_poses(frames))
+    assert states.tolist() == [DISTANCE, CLINCH, CLINCH, GROUND, GROUND, GROUND, UNSEEN, UNSEEN]
+
+
+def test_thresholds_move_the_lines() -> None:
+    bent = _poses([[_someone(LEFT), _someone(RIGHT, lean_deg=40)]])
+    assert frame_states(bent).tolist() == [DISTANCE]
+    assert frame_states(bent, Thresholds(lean_deg=30)).tolist() == [GROUND]
+    touching = _poses([[_someone(LEFT), _someone((320, 150, 520, 650))]])  # 40% shared
+    assert frame_states(touching).tolist() == [DISTANCE]
+    assert frame_states(touching, Thresholds(overlap=0.3)).tolist() == [CLINCH]
+    squat = _poses([[_someone((300, 300, 720, 700))]])  # 1.05 times wider than tall
+    assert frame_states(squat).tolist() == [CLINCH]
+    assert frame_states(squat, Thresholds(wide=1.0)).tolist() == [GROUND]
 
 
 def test_patch_colour_is_the_median_inside_the_keypoints() -> None:

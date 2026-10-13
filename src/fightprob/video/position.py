@@ -27,6 +27,9 @@ from fightprob.video.poses import L_HIP, L_SHOULDER, R_HIP, R_SHOULDER, VISIBLE,
 
 Array = NDArray[np.float64]
 
+DISTANCE, CLINCH, GROUND, UNSEEN = 0, 1, 2, -1
+STATES = {DISTANCE: "distance", CLINCH: "clinch", GROUND: "ground"}
+
 
 @dataclass(frozen=True)
 class Thresholds:
@@ -75,3 +78,35 @@ def fighter_sized(poses: Poses, thresholds: Thresholds) -> NDArray[np.bool_]:
     largest = sizes.max(axis=1, keepdims=True)
     result: NDArray[np.bool_] = candidate & (sizes >= thresholds.relative_area * largest)
     return result
+
+
+def frame_states(poses: Poses, thresholds: Thresholds | None = None) -> NDArray[np.int_]:
+    """The state of each frame; UNSEEN where no fighter-sized person was found."""
+    thresholds = thresholds or Thresholds()
+    boxes = poses.boxes.astype(float)
+    area = (boxes[..., 2] - boxes[..., 0]) * (boxes[..., 3] - boxes[..., 1])
+    sizes = np.where(fighter_sized(poses, thresholds), area, 0.0)
+    count = (sizes > 0).sum(axis=1)
+    order = np.argsort(-sizes, axis=1)
+    rows = np.arange(len(sizes))
+    first, second = order[:, 0], order[:, 1] if sizes.shape[1] > 1 else order[:, 0]
+    lean = np.nan_to_num(trunk_lean(poses), nan=0.0)
+    box_a, box_b = boxes[rows, first], boxes[rows, second]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        wide = (box_a[:, 2] - box_a[:, 0]) / (box_a[:, 3] - box_a[:, 1]) > thresholds.wide
+        shared = np.clip(
+            np.minimum(box_a[:, 2], box_b[:, 2]) - np.maximum(box_a[:, 0], box_b[:, 0]), 0, None
+        ) * np.clip(
+            np.minimum(box_a[:, 3], box_b[:, 3]) - np.maximum(box_a[:, 1], box_b[:, 1]), 0, None
+        )
+        tied = shared / np.minimum(sizes[rows, first], sizes[rows, second]) >= thresholds.overlap
+    down_a, down_b = (
+        lean[rows, first] > thresholds.lean_deg,
+        lean[rows, second] > thresholds.lean_deg,
+    )
+
+    states = np.full(len(sizes), UNSEEN)
+    alone, pair = count == 1, count >= 2
+    states[alone] = np.where(wide | down_a, GROUND, CLINCH)[alone]
+    states[pair] = np.where(down_a | down_b, GROUND, np.where(tied, CLINCH, DISTANCE))[pair]
+    return states

@@ -192,3 +192,14 @@ def mean_absolute_error(compared: pl.DataFrame) -> float:
     """Average size of the error in seconds over every round and state."""
     errors = compared.select([pl.col(f"{name}_error_s").abs() for name in STATES.values()])
     return float(errors.to_numpy().mean())
+
+
+def estimate(
+    poses: Poses, lengths: dict[int, float] | None = None, thresholds: Thresholds | None = None
+) -> pl.DataFrame:
+    """Seconds in each state per round from poses alone: frame states, smoothed and summed."""
+    thresholds = thresholds or Thresholds()
+    step = float(np.median(np.diff(poses.video_s))) if len(poses.video_s) > 1 else 1.0
+    window = max(round(thresholds.smooth_s / step), 1) | 1
+    states = smooth(frame_states(poses, thresholds), window)
+    return seconds_by_round(poses, states, lengths)

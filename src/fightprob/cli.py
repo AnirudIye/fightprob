@@ -138,15 +138,7 @@ def _video_timeline(args: argparse.Namespace) -> int:
         poses.save(stored)
         print(f"poses of {len(poses.video_s):,} frames saved to {stored}")
 
-    thresholds = position.Thresholds()
-    per_second = len(poses.video_s) / max(sum(span.last_s - span.first_s for span in spans), 1.0)
-    window = max(round(thresholds.smooth_s * per_second), 1) | 1
-    states = position.smooth(position.frame_states(poses, thresholds), window)
-    lengths = {
-        span.number: float(clock.ROUND_SECONDS if span.lowest_remaining <= 2 else span.length_s)
-        for span in spans
-    }
-    estimated = position.seconds_by_round(poses, states, lengths)
+    estimated = position.estimate(poses, clock.round_lengths(spans))
     seconds = pl.col("^.*_s$").round(0).cast(pl.Int64)
     with pl.Config(tbl_cols=12, tbl_width_chars=160, tbl_hide_dataframe_shape=True):
         if fight_id is None:

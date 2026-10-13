@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import pytest
 from numpy.typing import NDArray
 
 from fightprob.video.poses import (
@@ -15,6 +16,7 @@ from fightprob.video.poses import (
     Poses,
     patch_colour,
 )
+from fightprob.video.position import trunk_lean
 
 Box = tuple[float, float, float, float]
 SKIN, BLACK = 120.0, 20.0
@@ -74,6 +76,15 @@ def _poses(frames: list[list[Someone]], rounds: list[int] | None = None) -> Pose
 LEFT: Box = (200, 150, 400, 650)
 RIGHT: Box = (800, 150, 1000, 650)
 FAN: Box = (1100, 300, 1160, 380)
+
+
+def test_trunk_lean_is_measured_from_upright() -> None:
+    poses = _poses(
+        [[_someone(LEFT), _someone(RIGHT, lean_deg=90), _someone(FAN, lean_deg=30, seen=False)]]
+    )
+    lean = trunk_lean(poses)
+    assert lean[0, 0] == pytest.approx(0, abs=1e-4) and lean[0, 1] == pytest.approx(90, abs=1e-4)
+    assert np.isnan(lean[0, 2])
 
 
 def test_patch_colour_is_the_median_inside_the_keypoints() -> None:

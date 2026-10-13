@@ -154,8 +154,15 @@ def test_thresholds_move_the_lines() -> None:
     assert frame_states(touching).tolist() == [DISTANCE]
     assert frame_states(touching, Thresholds(overlap=0.3)).tolist() == [CLINCH]
     squat = _poses([[_someone((300, 300, 720, 700))]])  # 1.05 times wider than tall
-    assert frame_states(squat).tolist() == [CLINCH]
+    assert frame_states(squat, Thresholds(wide=1.1)).tolist() == [CLINCH]
     assert frame_states(squat, Thresholds(wide=1.0)).tolist() == [GROUND]
+    # One fighter alone in a box no wider than a person: the other is out of view, not tied up.
+    lone = _poses([[_someone(LEFT)]])  # 0.4 times as wide as tall
+    assert frame_states(lone, Thresholds(narrow=0.0)).tolist() == [CLINCH]
+    assert frame_states(lone, Thresholds(narrow=0.5)).tolist() == [DISTANCE]
+    assert frame_states(
+        _poses([[_someone(LEFT, lean_deg=80)]]), Thresholds(narrow=0.5)
+    ).tolist() == [GROUND]
 
 
 def test_smoothing_drops_flickers_and_fills_short_gaps() -> None:

@@ -8,7 +8,8 @@ What the detector does decides the rules. Two fighters standing apart are found 
 people. Tied up, standing or on the mat, they are nearly always found as one. So:
 
 - two fighter-sized people, apart and upright: distance;
-- two that mostly overlap, or one alone that is taller than wide: clinch;
+- two that mostly overlap, or one alone in a box too wide for one person: clinch;
+- one alone in a narrow upright box: distance, with the other fighter out of view;
 - anyone whose trunk is far from upright, or one alone that is wider than tall: ground.
 
 The referee is set aside by dress (black cloth above and dark below, where a fighter's
@@ -42,6 +43,7 @@ class Thresholds:
     lean_deg: float = 70.0  # a trunk tilted further than this from vertical is down
     overlap: float = 0.7  # share of the smaller box inside the larger: tied up
     wide: float = 1.1  # a lone box wider than this many times its height is on the mat
+    narrow: float = 0.5  # and one narrower than this is a single fighter, the other unseen
     smooth_s: float = 2.0  # a state has to hold about this long to count
 
 
@@ -101,7 +103,8 @@ def frame_states(poses: Poses, thresholds: Thresholds | None = None) -> NDArray[
     lean = np.nan_to_num(trunk_lean(poses), nan=0.0)
     box_a, box_b = boxes[rows, first], boxes[rows, second]
     with np.errstate(invalid="ignore", divide="ignore"):
-        wide = (box_a[:, 2] - box_a[:, 0]) / (box_a[:, 3] - box_a[:, 1]) > thresholds.wide
+        aspect = (box_a[:, 2] - box_a[:, 0]) / (box_a[:, 3] - box_a[:, 1])
+        wide, narrow = aspect > thresholds.wide, aspect < thresholds.narrow
         shared = np.clip(
             np.minimum(box_a[:, 2], box_b[:, 2]) - np.maximum(box_a[:, 0], box_b[:, 0]), 0, None
         ) * np.clip(
@@ -115,7 +118,7 @@ def frame_states(poses: Poses, thresholds: Thresholds | None = None) -> NDArray[
 
     states = np.full(len(sizes), UNSEEN)
     alone, pair = count == 1, count >= 2
-    states[alone] = np.where(wide | down_a, GROUND, CLINCH)[alone]
+    states[alone] = np.where(wide | down_a, GROUND, np.where(narrow, DISTANCE, CLINCH))[alone]
     states[pair] = np.where(down_a | down_b, GROUND, np.where(tied, CLINCH, DISTANCE))[pair]
     return states
 

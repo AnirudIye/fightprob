@@ -24,6 +24,7 @@ from fightprob.video.position import (
     Thresholds,
     fighter_sized,
     frame_states,
+    seconds_by_round,
     smooth,
     trunk_lean,
 )
@@ -150,6 +151,22 @@ def test_smoothing_drops_flickers_and_fills_short_gaps() -> None:
     nothing = smooth(np.array([UNSEEN] * 9), 5)
     assert (nothing == UNSEEN).all()
     assert smooth(states, 1).tolist() == states.tolist()
+
+
+def test_seconds_per_round_fill_the_round_from_the_frames_that_were_seen() -> None:
+    rounds = [1] * 3000 + [2] * 1000
+    poses = _poses([[_someone(LEFT)]] * 4000, rounds)
+    states = np.array(
+        [DISTANCE] * 1500 + [CLINCH] * 750 + [GROUND] * 450 + [UNSEEN] * 300 + [GROUND] * 1000
+    )
+    table = seconds_by_round(poses, states, {2: 100.0})
+    first, second = table.rows(named=True)
+    assert first["seen_share"] == pytest.approx(0.9)
+    # 2,700 seen frames stand for the whole 300 seconds.
+    assert first["distance_s"] == pytest.approx(300 * 1500 / 2700)
+    assert first["clinch_s"] + first["ground_s"] + first["distance_s"] == pytest.approx(300)
+    # The clock says the second round ended after 100 seconds, all of it on the ground.
+    assert second["ground_s"] == pytest.approx(100.0) and second["distance_s"] == 0
 
 
 def test_patch_colour_is_the_median_inside_the_keypoints() -> None:

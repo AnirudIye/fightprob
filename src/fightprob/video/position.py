@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+import polars as pl
 from numpy.typing import NDArray
 
 from fightprob.video.poses import L_HIP, L_SHOULDER, R_HIP, R_SHOULDER, VISIBLE, Poses
@@ -125,3 +126,25 @@ def smooth(states: NDArray[np.int_], window: int) -> NDArray[np.int_]:
     )
     best = np.array(list(STATES))[np.argmax(counts, axis=0)]
     return np.where(counts.sum(axis=0) > 0, best, UNSEEN)
+
+
+def seconds_by_round(
+    poses: Poses, states: NDArray[np.int_], lengths: dict[int, float] | None = None
+) -> pl.DataFrame:
+    """Seconds in each state per round, scaled so a round's seen frames fill its length.
+
+    `lengths` gives each round's length in seconds, from the clock; a round not listed
+    is taken to be a full five minutes. `seen_share` is the part of the round's frames
+    with a state at all; the rest are spread over the states in proportion.
+    """
+    rows = []
+    for number in np.unique(poses.round):
+        inside = poses.round == number
+        length = (lengths or {}).get(int(number), 300.0)
+        seen = states[inside] != UNSEEN
+        row: dict[str, float | int] = {"round": int(number), "seen_share": float(seen.mean())}
+        for state, name in STATES.items():
+            share = float((states[inside] == state).sum() / max(seen.sum(), 1))
+            row[f"{name}_s"] = share * length
+        rows.append(row)
+    return pl.DataFrame(rows)

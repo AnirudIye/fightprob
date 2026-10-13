@@ -266,3 +266,14 @@ def sample_video(path: str, region: Region = UFC_BAR, *, stride: int = 3) -> lis
         index += 1
     capture.release()
     return samples
+
+
+def fight_clock(samples: Sequence[Sample]) -> tuple[list[RoundSpan], list[tuple[float, int]]]:
+    """Rounds and every valid reading (video time, seconds left) from clock samples."""
+    templates = learn_digits(samples)
+    readings = [
+        (sample.video_s, remaining)
+        for sample in samples
+        if (remaining := read_clock(sample, templates)) is not None
+    ]
+    return find_rounds(readings), readings

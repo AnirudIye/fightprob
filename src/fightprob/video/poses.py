@@ -9,13 +9,15 @@ Needs the optional `video` dependency group and the pinned weights.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
+
+from fightprob.video.models import MODELS
 
 Array = NDArray[np.float32]
 
@@ -74,3 +76,39 @@ def patch_colour(
         np.float32
     )
     return colour
+
+
+def load_tools(
+    models_dir: Path,
+    *,
+    detector: str = "yolox_tiny_person",
+    pose: str = "rtmpose_m_body",
+    device: str = "mps",
+) -> tuple[Callable[[NDArray[Any]], Any], Callable[..., Any]]:
+    """The person detector and the pose model, each on the fastest device it runs on."""
+    import onnxruntime as ort
+    from rtmlib import YOLOX, RTMPose
+
+    ort.set_default_logger_severity(3)  # errors only
+    probe = np.zeros((480, 640, 3), np.uint8)
+
+    def load(tool: Any, name: str, warm_up: Callable[[Any], Any]) -> Any:
+        model = MODELS[name]
+        for candidate in dict.fromkeys((device, "cpu")):
+            try:
+                loaded = tool(
+                    str(model.local(models_dir)),
+                    model_input_size=model.input_size,
+                    backend="onnxruntime",
+                    device=candidate,
+                )
+                warm_up(loaded)  # the first call compiles the model for the device
+                return loaded
+            except Exception:  # noqa: BLE001 - any failure here means "try the next device"
+                if candidate == "cpu":
+                    raise
+        raise AssertionError("unreachable")
+
+    detect = load(YOLOX, detector, lambda m: m(probe))
+    estimate = load(RTMPose, pose, lambda m: m(probe, bboxes=[[0, 0, 640, 480]]))
+    return detect, estimate

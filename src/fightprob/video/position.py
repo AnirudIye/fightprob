@@ -246,3 +246,25 @@ def choose(
     scored = [mean_absolute_error(errors(fights, candidate)) for candidate in candidates]
     best = int(np.argmin(scored))
     return candidates[best], scored[best]
+
+
+def typical_shares(position_rounds: pl.DataFrame) -> dict[str, float]:
+    """The share of an average UFC round spent in each state, from UFC's own seconds."""
+    totals = position_rounds.filter(pl.col("side") == "a").select(
+        [pl.col(f"{name}_s").cast(pl.Float64).sum() for name in STATES.values()]
+    )
+    whole = sum(totals.row(0))
+    return {name: totals[f"{name}_s"][0] / whole for name in STATES.values()}
+
+
+def typical_error(official: pl.DataFrame, shares: dict[str, float]) -> float:
+    """The mean error of guessing every round splits like the average round: a yardstick."""
+    columns = [pl.col(f"official_{name}_s") for name in STATES.values()]
+    length = pl.sum_horizontal(columns)
+    gaps = official.select(
+        [
+            (length * shares[name] - pl.col(f"official_{name}_s")).abs().alias(name)
+            for name in STATES.values()
+        ]
+    )
+    return float(gaps.to_numpy().mean())

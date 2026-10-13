@@ -41,6 +41,8 @@ from fightprob.video.position import (
     seconds_by_round,
     smooth,
     trunk_lean,
+    typical_error,
+    typical_shares,
 )
 
 Box = tuple[float, float, float, float]
@@ -238,6 +240,21 @@ def test_thresholds_are_chosen_by_their_error_against_the_official_seconds() -> 
     chosen, error = choose([fight], [Thresholds(), loose])
     assert chosen == loose and error == pytest.approx(0.0, abs=1e-9)
     assert len(grid()) == 768 and Thresholds() in grid()
+
+
+def test_the_average_round_is_the_yardstick_for_an_error() -> None:
+    rows = pl.DataFrame(
+        [
+            {"fight_id": "f1", "side": side, "round": number, "distance_s": distance,
+             "clinch_s": clinch, "ground_s": ground}
+            for number, (distance, clinch, ground) in enumerate([(200, 60, 40), (300, 0, 0)], 1)
+            for side in ("a", "b")
+        ]
+    )  # fmt: skip
+    shares = typical_shares(rows)
+    assert shares == pytest.approx({"distance": 500 / 600, "clinch": 0.1, "ground": 40 / 600})
+    # Guessing 250 / 30 / 20 for both rounds misses by 50, 30 and 20 seconds each time.
+    assert typical_error(official_seconds(rows, "f1"), shares) == pytest.approx(100 / 3)
 
 
 def test_patch_colour_is_the_median_inside_the_keypoints() -> None:

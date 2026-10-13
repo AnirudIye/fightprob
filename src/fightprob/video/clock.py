@@ -13,7 +13,7 @@ it is not live action (a replay, a break, the walkouts).
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -287,8 +287,29 @@ def locate(spans: Sequence[RoundSpan], video_s: float) -> tuple[int, float] | No
     return None
 
 
-def sample_video(path: str, region: Region = UFC_BAR, *, stride: int = 3) -> list[Sample]:
-    """Look at the clock on every `stride`-th frame of a video file."""
+def spread_frames(path: str, count: int = 90) -> Iterator[Image]:
+    """Frames spread evenly through a video file, leaving out its first and last twentieth."""
+    capture = cv2.VideoCapture(path)
+    if not capture.isOpened():
+        raise ValueError(f"cannot open {path}")
+    total = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+    for index in np.linspace(0.05 * total, 0.95 * total, count).astype(int):
+        capture.set(cv2.CAP_PROP_POS_FRAMES, int(index))
+        ok, frame = capture.read()
+        if ok:
+            yield frame
+    capture.release()
+
+
+def sample_video(path: str, region: Region | None = None, *, stride: int = 3) -> list[Sample]:
+    """Look at the clock on every `stride`-th frame of a video file.
+
+    Without a `region`, the bar's height is found first from frames spread through the file.
+    """
+    if region is None:
+        region = find_bar(spread_frames(path))
+        if region is None:
+            raise ValueError(f"no fight clock was found in {path}")
     capture = cv2.VideoCapture(path)
     if not capture.isOpened():
         raise ValueError(f"cannot open {path}")

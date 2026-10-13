@@ -188,3 +188,23 @@ def test_a_video_file_is_sampled_frame_by_frame(tmp_path: Path) -> None:
     assert [read_clock(sample, templates) for sample in samples] == shown[::2]
     with pytest.raises(ValueError, match="cannot open"):
         sample_video(str(tmp_path / "missing.avi"))
+
+
+def test_the_bar_is_looked_for_when_no_region_is_given(tmp_path: Path) -> None:
+    def write(name: str, frames: list[Frame]) -> str:
+        path = tmp_path / name
+        writer = cv2.VideoWriter(str(path), cv2.VideoWriter.fourcc(*"MJPG"), 10.0, (1280, 720))
+        if not writer.isOpened():
+            pytest.skip("this OpenCV build cannot write a test video")
+        for frame in frames:
+            writer.write(frame)
+        writer.release()
+        return str(path)
+
+    shown = [remaining for remaining in range(300, 296, -1) for _ in range(10)]
+    raised = write("raised.avi", [_broadcast(remaining, 567) for remaining in shown])
+    assert len(sample_video(raised, stride=2)) == len(shown) // 2
+    assert sample_video(raised, UFC_BAR, stride=2) == []  # the fixed rectangle misses it
+    blank = write("blank.avi", [np.zeros((720, 1280, 3), np.uint8)] * 5)
+    with pytest.raises(ValueError, match="no fight clock"):
+        sample_video(blank)

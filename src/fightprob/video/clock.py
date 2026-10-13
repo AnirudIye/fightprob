@@ -12,7 +12,7 @@ it is not live action (a replay, a break, the walkouts).
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -169,3 +169,71 @@ def read_clock(sample: Sample, templates: NDArray[np.float32]) -> int | None:
         return None
     remaining = minutes * 60 + tens * 10 + units
     return remaining if remaining <= ROUND_SECONDS else None
+
+
+@dataclass(frozen=True)
+class RoundSpan:
+    """One round as it appears in the video."""
+
+    number: int
+    start_s: float  # video time at which the clock stood at the full five minutes
+    first_s: float  # first and last video times with a reading
+    last_s: float
+    lowest_remaining: int  # the smallest reading: 0 for a completed round
+    readings: int
+
+    def elapsed(self, video_s: float) -> float:
+        """Seconds of the round gone at a moment of video."""
+        return video_s - self.start_s
+
+    @property
+    def length_s(self) -> int:
+        return ROUND_SECONDS - self.lowest_remaining
+
+
+def find_rounds(
+    readings: Iterable[tuple[float, int]], *, tolerance_s: float = 1.5, min_readings: int = 20
+) -> list[RoundSpan]:
+    """Group clock readings into rounds.
+
+    `readings` are (video time, seconds left). A reading says when its round began: the
+    video time minus the seconds already gone. While the video runs uncut through a
+    round, its readings agree on that start to within the second the clock holds each
+    value for. So rounds are the start times many readings agree on, taken most
+    popular first. A misread, or a clock sitting at 5:00 before the bell, agrees with
+    too few others and belongs to no round.
+    """
+    rows = sorted(readings)
+    times = np.array([video_s for video_s, _ in rows], float)
+    left = np.array([remaining for _, remaining in rows], int)
+    starts = times - (ROUND_SECONDS - left)
+    free = np.ones(len(rows), bool)
+    found = []
+    while free.sum() >= min_readings:
+        candidates = np.sort(starts[free])
+        # The window of this width holding the most readings.
+        ends = np.searchsorted(candidates, candidates + 2 * tolerance_s, side="right")
+        best = int(np.argmax(ends - np.arange(len(candidates))))
+        centre = float(np.median(candidates[best : ends[best]]))
+        members = free & (np.abs(starts - centre) <= tolerance_s)
+        free &= ~members
+        if members.sum() < min_readings:
+            break
+        if len(np.unique(left[members])) < 5:
+            continue  # a clock that is not counting
+        found.append(members)
+    spans: list[RoundSpan] = []
+    for members in sorted(found, key=lambda chosen: float(starts[chosen].min())):
+        spans.append(
+            RoundSpan(
+                number=len(spans) + 1,
+                # The clock holds each value for a second, so the earliest start any
+                # reading implies is the moment it first showed the full five minutes.
+                start_s=float(np.percentile(starts[members], 5)),
+                first_s=float(times[members].min()),
+                last_s=float(times[members].max()),
+                lowest_remaining=int(left[members].min()),
+                readings=int(members.sum()),
+            )
+        )
+    return spans

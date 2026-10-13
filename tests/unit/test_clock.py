@@ -7,6 +7,7 @@ from fightprob.video.clock import (
     ROUND_SECONDS,
     Region,
     Sample,
+    find_rounds,
     learn_digits,
     read_clock,
     read_digit,
@@ -106,3 +107,17 @@ def test_impossible_readings_are_rejected() -> None:
     blank = np.zeros_like(zero)
     assert read_digit(blank, templates) is None
     assert read_clock(Sample(0.0, zero, blank, zero), templates) is None
+
+
+def test_rounds_are_found_from_readings_that_agree_on_when_the_round_began() -> None:
+    waiting = [(tick / 10, 300) for tick in range(60)]  # the clock sits at 5:00 before the bell
+    first = _countdown(10.0, 300, 0)
+    misreads = [(150.05, 17), (200.05, 299)]
+    second = _countdown(322.0, 300, 120)  # twelve seconds of break, then a finish at 2:00
+    readings = sorted([*waiting, *first, *misreads, *second])
+    spans = find_rounds(readings)
+    assert [span.number for span in spans] == [1, 2]
+    one, two = spans
+    assert one.start_s == pytest.approx(10.0, abs=0.1) and one.lowest_remaining == 0
+    assert one.length_s == 300 and one.readings == len(first)
+    assert two.start_s == pytest.approx(322.0, abs=0.1) and two.length_s == 180

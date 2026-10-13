@@ -13,8 +13,10 @@ it is not live action (a replay, a break, the walkouts, a stopped clock).
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -364,6 +366,36 @@ def find_rounds(
             )
         )
     return spans
+
+
+def round_lengths(spans: Sequence[RoundSpan]) -> dict[int, float]:
+    """Seconds each round ran on the clock.
+
+    Every round but the last went the full five minutes, wherever its last reading
+    fell: the bar can leave the screen before the horn.
+    """
+    return {
+        span.number: float(
+            ROUND_SECONDS
+            if span.number < len(spans) or span.lowest_remaining <= 2
+            else span.length_s
+        )
+        for span in spans
+    }
+
+
+def save_rounds(path: Path, spans: Sequence[RoundSpan], **notes: object) -> None:
+    """Write the rounds as JSON, with whatever else is worth keeping beside them."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({**notes, "rounds": [asdict(span) for span in spans]}, indent=1))
+
+
+def load_rounds(path: Path) -> list[RoundSpan]:
+    """The rounds written by `save_rounds`."""
+    return [
+        RoundSpan(**{**row, "stretches": tuple(Stretch(**part) for part in row["stretches"])})
+        for row in json.loads(path.read_text())["rounds"]
+    ]
 
 
 def locate(spans: Sequence[RoundSpan], video_s: float) -> tuple[int, float] | None:

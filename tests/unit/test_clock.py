@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import cv2
@@ -14,10 +15,13 @@ from fightprob.video.clock import (
     find_bar,
     find_rounds,
     learn_digits,
+    load_rounds,
     locate,
     read_clock,
     read_digit,
+    round_lengths,
     sample_video,
+    save_rounds,
     split_clock,
 )
 
@@ -197,6 +201,21 @@ def test_a_clock_that_slips_a_second_at_a_time_stays_one_round() -> None:
     assert only.stopped_s == pytest.approx(3.0, abs=0.2)
     where = locate([only], 300.0)
     assert where is not None and where[1] == pytest.approx(287.0, abs=0.1)
+
+
+def test_only_the_last_round_can_be_short_and_rounds_survive_a_round_trip(tmp_path: Path) -> None:
+    # The bar leaves four seconds before the horn of the first round; the second ends at 2:00.
+    spans = find_rounds([*_countdown(10.0, 300, 4), *_countdown(322.0, 300, 120)])
+    assert [span.length_s for span in spans] == [296, 180]
+    assert round_lengths(spans) == {1: 300.0, 2: 180.0}
+    assert round_lengths(spans[:1]) == {
+        1: 296.0
+    }  # on its own, a round stopping at 0:04 ended there
+    stored = tmp_path / "derived" / "clock.json"
+    save_rounds(stored, spans, video_id="abc", agrees=True)
+    assert load_rounds(stored) == spans
+    notes = json.loads(stored.read_text())
+    assert notes["video_id"] == "abc" and notes["agrees"] is True
 
 
 def test_fight_clock_reads_a_whole_synthetic_fight() -> None:

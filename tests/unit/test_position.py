@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import polars as pl
 import pytest
 from numpy.typing import NDArray
 
@@ -22,8 +23,11 @@ from fightprob.video.position import (
     GROUND,
     UNSEEN,
     Thresholds,
+    compare,
     fighter_sized,
     frame_states,
+    mean_absolute_error,
+    official_seconds,
     seconds_by_round,
     smooth,
     trunk_lean,
@@ -167,6 +171,29 @@ def test_seconds_per_round_fill_the_round_from_the_frames_that_were_seen() -> No
     assert first["clinch_s"] + first["ground_s"] + first["distance_s"] == pytest.approx(300)
     # The clock says the second round ended after 100 seconds, all of it on the ground.
     assert second["ground_s"] == pytest.approx(100.0) and second["distance_s"] == 0
+
+
+def test_estimates_are_compared_with_the_official_seconds() -> None:
+    official_rows = pl.DataFrame(
+        [
+            {"fight_id": "f1", "side": side, "round": number, "distance_s": distance,
+             "clinch_s": clinch, "ground_s": ground}
+            for number, (distance, clinch, ground) in enumerate([(200, 60, 40), (300, 0, 0)], 1)
+            for side in ("a", "b")
+        ]
+        + [{"fight_id": "other", "side": "a", "round": 1, "distance_s": 1, "clinch_s": 1,
+            "ground_s": 298}]
+    )  # fmt: skip
+    official = official_seconds(official_rows, "f1")
+    assert official["round"].to_list() == [1, 2]  # one row a round, not one per fighter
+    estimated = pl.DataFrame(
+        {"round": [1, 2], "seen_share": [1.0, 1.0], "distance_s": [190.0, 280.0],
+         "clinch_s": [80.0, 20.0], "ground_s": [30.0, 0.0]}
+    )  # fmt: skip
+    compared = compare(estimated, official)
+    assert compared["distance_error_s"].to_list() == [-10.0, -20.0]
+    assert compared["clinch_error_s"].to_list() == [20.0, 20.0]
+    assert mean_absolute_error(compared) == pytest.approx((10 + 20 + 20 + 20 + 10 + 0) / 6)
 
 
 def test_patch_colour_is_the_median_inside_the_keypoints() -> None:

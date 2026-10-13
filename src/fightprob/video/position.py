@@ -148,3 +148,37 @@ def seconds_by_round(
             row[f"{name}_s"] = share * length
         rows.append(row)
     return pl.DataFrame(rows)
+
+
+def official_seconds(position_rounds: pl.DataFrame, fight_id: str) -> pl.DataFrame:
+    """UFC's own seconds at distance, in the clinch and on the ground, per round.
+
+    The live feed reports the same split for both fighters, so one side is read.
+    """
+    return (
+        position_rounds.filter((pl.col("fight_id") == fight_id) & (pl.col("side") == "a"))
+        .select(
+            pl.col("round").cast(pl.Int64),
+            official_distance_s=pl.col("distance_s").cast(pl.Float64),
+            official_clinch_s=pl.col("clinch_s").cast(pl.Float64),
+            official_ground_s=pl.col("ground_s").cast(pl.Float64),
+        )
+        .sort("round")
+    )
+
+
+def compare(estimated: pl.DataFrame, official: pl.DataFrame) -> pl.DataFrame:
+    """Estimated beside official seconds per round, with the error in each state."""
+    joined = estimated.with_columns(pl.col("round").cast(pl.Int64)).join(official, on="round")
+    return joined.with_columns(
+        **{
+            f"{name}_error_s": pl.col(f"{name}_s") - pl.col(f"official_{name}_s")
+            for name in STATES.values()
+        }
+    )
+
+
+def mean_absolute_error(compared: pl.DataFrame) -> float:
+    """Average size of the error in seconds over every round and state."""
+    errors = compared.select([pl.col(f"{name}_error_s").abs() for name in STATES.values()])
+    return float(errors.to_numpy().mean())

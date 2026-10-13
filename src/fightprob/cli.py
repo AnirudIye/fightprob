@@ -115,6 +115,54 @@ def _clock_agrees(spans: Sequence[Any], fight: dict[str, Any]) -> bool:
     return bool(len(spans) == fight["end_round"] and abs(spans[-1].length_s - ended) <= 2)
 
 
+def _video_batch(args: argparse.Namespace) -> int:
+    """The clock and the poses of every video in a folder, stored as numbers."""
+    from fightprob.video import clock
+    from fightprob.video.poses import extract, load_tools
+
+    videos = args.videos or sorted(args.dir.glob("*.mp4"))
+    tools = None
+    read = agreed = 0
+    for video in videos:
+        out = args.out / video.stem
+        try:
+            region = clock.find_bar(clock.spread_frames(str(video)))
+            if region is None:
+                raise ValueError("no fight clock was found")
+            samples = clock.sample_video(str(video), region, stride=args.stride)
+            spans, readings = clock.fight_clock(samples)
+        except ValueError as error:
+            print(f"{video.stem}: {error}", flush=True)
+            continue
+        fight = _listed_fight(video.stem, args.manifest, args.processed)
+        agrees = fight is not None and _clock_agrees(spans, fight)
+        read, agreed = read + 1, agreed + agrees
+        clock.save_rounds(
+            out / "clock.json",
+            spans,
+            video_id=video.stem,
+            fight_id=fight["fight_id"] if fight else None,
+            bar_top=round(region.top, 4),
+            looks=len(samples),
+            readings=len(readings),
+            agrees=agrees,
+        )
+        kept = "kept"
+        if spans and (args.refresh or not (out / "poses.npz").exists()):
+            tools = tools or load_tools(args.models)
+            poses = extract(video, spans, *tools, stride=args.stride)
+            poses.save(out / "poses.npz")
+            kept = f"{len(poses.video_s):,} frames"
+        verdict = "no record" if fight is None else "agrees" if agrees else "DISAGREES"
+        print(
+            f"{video.stem}: rounds of {[span.length_s for span in spans]} s on the clock "
+            f"({verdict}); poses {kept}",
+            flush=True,
+        )
+    print(f"{len(videos)} videos: clock read on {read}, agreeing with the record on {agreed}")
+    return 0
+
+
 def _video_timeline(args: argparse.Namespace) -> int:
     """Rounds from the fight clock and seconds in each position, beside the official split."""
     from fightprob.video import clock, position
@@ -1089,6 +1137,19 @@ def main(argv: list[str] | None = None) -> int:
     timeline.add_argument("--stride", type=int, default=3, help="use every Nth frame")
     timeline.add_argument("--refresh", action="store_true", help="redo the stored poses")
     timeline.set_defaults(func=_video_timeline)
+
+    batch = video_commands.add_parser(
+        "batch", help="the clock and the poses of every video in a folder, stored as numbers"
+    )
+    batch.add_argument("videos", type=Path, nargs="*", help="default: every .mp4 in --dir")
+    batch.add_argument("--dir", type=Path, default=Path("data/video"))
+    batch.add_argument("--models", type=Path, default=DEFAULT_MODELS_DIR)
+    batch.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED_DIR)
+    batch.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    batch.add_argument("--out", type=Path, default=Path("data/video/derived"))
+    batch.add_argument("--stride", type=int, default=3, help="use every Nth frame")
+    batch.add_argument("--refresh", action="store_true", help="redo the stored poses")
+    batch.set_defaults(func=_video_batch)
 
     add_edge_commands(groups)
 

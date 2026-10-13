@@ -12,9 +12,10 @@ This is a research project. It places no orders and holds no real money.
 ## Status
 
 Data, market backfill and the stats-only winner model are in place, and the model has
-been measured against the live Kalshi and Polymarket prices. Video work has not started;
-its speed test passed (one 28-minute fight processes in 14 to 18 minutes with the small
-detector). A cross-venue research engine compares Kalshi and Polymarket quotes in
+been measured against the live Kalshi and Polymarket prices. The video work has its
+first step: on one fight, the fight clock is read off the broadcast and the seconds
+spent at distance, in the clinch and on the ground are estimated from pose, to within
+about 10 seconds a round of UFC's own figures. A cross-venue research engine compares Kalshi and Polymarket quotes in
 simulation, and a paper-trading test covers the case where the model sides with one
 venue against the other.
 
@@ -238,6 +239,41 @@ model's scorecard leader is not the fighter the market favours. It returned +13.
 15 earlier bets and +11.7% on 21 later ones, with intervals as wide as -66% to +107%. Too few
 bets to say anything. Reproduce with `uv run fightprob eval patterns`.
 
+### Video: a verified timeline of one fight
+
+The first video step turns a broadcast into a timeline without any hand labelling.
+`uv run fightprob video timeline FILE` does two things.
+
+**It reads the fight clock.** The clock sits in a fixed place on the broadcast bar. Its
+digits are isolated by brightness, and which shape is which digit is learned from the
+countdown itself: whenever the tens of seconds change, the units have just gone from 0
+to 9 and then fall by one a second. On the one fight processed (Shevchenko against
+Fiorot, 28 minutes, five rounds) it found a clock on 14,766 looks, read 14,709 of them,
+and found five rounds of 299 to 300 seconds, which is the official record.
+
+**It estimates where the fight is taking place.** A person detector and a pose model
+run on ten frames a second (5.5 minutes for the whole fight on the laptop). Two
+fighters standing apart are found as two people; tied up, they are nearly always found
+as one, so the count is the main signal, with the trunk's lean and the box's shape
+separating clinch from ground. The referee is set aside by dress and the crowd by size.
+Seconds per round, estimated beside UFC's own:
+
+| Round | Distance | Clinch | Ground |
+|---|---|---|---|
+| 1 | 187 / 206 | 28 / 0 | 85 / 94 |
+| 2 | 158 / 154 | 98 / 103 | 44 / 43 |
+| 3 | 172 / 179 | 127 / 121 | 1 / 0 |
+| 4 | 158 / 179 | 134 / 110 | 9 / 11 |
+| 5 | 151 / 166 | 137 / 134 | 12 / 0 |
+
+The six thresholds were chosen on rounds 1 and 2 (mean error 11.1 seconds per round and
+state) and scored on rounds 3 to 5, which played no part in the choice (10.0 seconds).
+That is one fight. Across the 192 settings tried, the error on the later rounds ran
+from 6 to 42 seconds, so the rule is sensitive to its thresholds and has to be checked
+on other fights, other camera work and other kits before it is trusted. Telling the two
+fighters apart is not solved: the colours stored so far are mostly skin and separate
+them no better than chance. No footage is kept, only the numbers.
+
 ## Setup
 
 ```bash
@@ -265,6 +301,7 @@ uv run fightprob corpus list           # list full-fight uploads (ids and titles
 uv run fightprob corpus build          # match uploads to fights, write corpus/manifest.csv
 uv run fightprob video fetch-models    # pinned pose and person-detector weights
 uv run fightprob video benchmark FILE  # how long one fight takes to process
+uv run fightprob video timeline FILE   # rounds from the fight clock; seconds in each position
 ```
 
 ## Data

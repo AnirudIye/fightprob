@@ -9,8 +9,10 @@ Needs the optional `video` dependency group and the pinned weights.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -49,3 +51,26 @@ class Poses:
         with np.load(path) as stored:
             fields = {name: stored[name] for name in cls.__annotations__}
         return cls(**{**fields, "width": int(fields["width"]), "height": int(fields["height"])})
+
+
+def patch_colour(
+    frame: NDArray[Any], points: Array, scores: Array, between: Sequence[int]
+) -> Array:
+    """Median colour of the box spanned by the given keypoints, NaN if they are not seen.
+
+    The box is shrunk towards its centre so that it holds the body, not the background.
+    """
+    if (scores[list(between)] < VISIBLE).any():
+        return np.full(3, np.nan, np.float32)
+    chosen = points[list(between)]
+    (x1, y1), (x2, y2) = chosen.min(axis=0), chosen.max(axis=0)
+    pad_x, pad_y = 0.15 * (x2 - x1), 0.15 * (y2 - y1)
+    height, width = frame.shape[:2]
+    left, right = int(max(x1 + pad_x, 0)), int(min(x2 - pad_x, width - 1)) + 1
+    top, bottom = int(max(y1 + pad_y, 0)), int(min(y2 - pad_y, height - 1)) + 1
+    if right - left < 2 or bottom - top < 2:
+        return np.full(3, np.nan, np.float32)
+    colour: Array = np.median(frame[top:bottom, left:right].reshape(-1, 3), axis=0).astype(
+        np.float32
+    )
+    return colour

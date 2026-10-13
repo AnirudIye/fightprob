@@ -2,8 +2,19 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from numpy.typing import NDArray
 
-from fightprob.video.poses import KEYPOINTS, L_HIP, L_SHOULDER, R_HIP, R_SHOULDER, Poses
+from fightprob.video.poses import (
+    KEYPOINTS,
+    L_HIP,
+    L_KNEE,
+    L_SHOULDER,
+    R_HIP,
+    R_KNEE,
+    R_SHOULDER,
+    Poses,
+    patch_colour,
+)
 
 Box = tuple[float, float, float, float]
 SKIN, BLACK = 120.0, 20.0
@@ -63,6 +74,23 @@ def _poses(frames: list[list[Someone]], rounds: list[int] | None = None) -> Pose
 LEFT: Box = (200, 150, 400, 650)
 RIGHT: Box = (800, 150, 1000, 650)
 FAN: Box = (1100, 300, 1160, 380)
+
+
+def test_patch_colour_is_the_median_inside_the_keypoints() -> None:
+    frame = np.zeros((200, 200, 3), np.uint8)
+    frame[100:160, 50:110] = (200, 40, 10)  # a blue pair of shorts
+    points = np.zeros((KEYPOINTS, 2), np.float32)
+    scores: NDArray[np.float32] = np.full(KEYPOINTS, 0.9, np.float32)
+    points[L_HIP], points[R_HIP] = (60, 100), (100, 100)
+    points[L_KNEE], points[R_KNEE] = (60, 160), (100, 160)
+    lower = (L_HIP, R_HIP, L_KNEE, R_KNEE)
+    assert patch_colour(frame, points, scores, lower).tolist() == [200, 40, 10]
+    hidden = scores.copy()
+    hidden[L_KNEE] = 0.1
+    assert np.isnan(patch_colour(frame, points, hidden, lower)).all()
+    points[L_KNEE], points[R_KNEE] = (60, 101), (61, 101)  # a sliver: too small to trust
+    points[L_HIP], points[R_HIP] = (60, 100), (61, 100)
+    assert np.isnan(patch_colour(frame, points, scores, lower)).all()
 
 
 def test_poses_survive_a_round_trip_to_disk(tmp_path: Path) -> None:

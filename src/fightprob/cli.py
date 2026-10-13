@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import polars as pl
@@ -93,6 +95,26 @@ def _video_benchmark(args: argparse.Namespace) -> int:
     return 0
 
 
+def _listed_fight(
+    video_id: str, manifest: Path, processed: Path, fight_id: str | None = None
+) -> dict[str, Any] | None:
+    """The fight a video shows: named outright, or looked up in the manifest by video id."""
+    if fight_id is None and manifest.exists():
+        listed = pl.read_csv(manifest).filter(pl.col("video_id") == video_id)
+        fight_id = listed["fight_id"][0] if listed.height else None
+    if fight_id is None:
+        return None
+    matched = pl.read_parquet(processed / "fights.parquet").filter(pl.col("fight_id") == fight_id)
+    return matched.row(0, named=True) if matched.height else None
+
+
+def _clock_agrees(spans: Sequence[Any], fight: dict[str, Any]) -> bool:
+    """Whether the rounds read off the clock match the official record of the fight."""
+    ended = fight["end_time_s"] if fight["end_time_s"] is not None else 300
+    # The bar can leave the screen a second or two before the horn.
+    return bool(len(spans) == fight["end_round"] and abs(spans[-1].length_s - ended) <= 2)
+
+
 def _video_timeline(args: argparse.Namespace) -> int:
     """Rounds from the fight clock and seconds in each position, beside the official split."""
     from fightprob.video import clock, position
@@ -105,24 +127,17 @@ def _video_timeline(args: argparse.Namespace) -> int:
         f"{len(readings):,}; {len(spans)} rounds"
     )
     for span in spans:
+        stopped = f", clock stopped for {span.stopped_s:.0f} s" if span.stopped_s >= 2 else ""
         print(
             f"  round {span.number}: starts {span.start_s:7.1f} s into the video, runs "
-            f"{span.length_s} s on the clock, {span.readings:,} readings"
+            f"{span.length_s} s on the clock, {span.readings:,} readings{stopped}"
         )
 
-    fight_id = args.fight_id
-    if fight_id is None and args.manifest.exists():
-        listed = pl.read_csv(args.manifest).filter(pl.col("video_id") == args.video.stem)
-        fight_id = listed["fight_id"][0] if listed.height else None
-    fight = None
-    if fight_id is not None:
-        fights = pl.read_parquet(args.processed / "fights.parquet")
-        matched = fights.filter(pl.col("fight_id") == fight_id)
-        fight = matched.row(0, named=True) if matched.height else None
+    fight = _listed_fight(args.video.stem, args.manifest, args.processed, args.fight_id)
+    fight_id = fight["fight_id"] if fight is not None else args.fight_id
     if fight is not None:
         ended = fight["end_time_s"] if fight["end_time_s"] is not None else clock.ROUND_SECONDS
-        # The bar can leave the screen a second or two before the horn.
-        agrees = len(spans) == fight["end_round"] and abs(spans[-1].length_s - ended) <= 2
+        agrees = _clock_agrees(spans, fight)
         print(
             f"official record: {fight['fighter_a']} vs {fight['fighter_b']}, ended in round "
             f"{fight['end_round']} at {ended} s. The clock {'agrees' if agrees else 'DISAGREES'}."

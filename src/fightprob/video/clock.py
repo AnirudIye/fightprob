@@ -8,7 +8,7 @@ the units have just gone from 0 to 9 and then fall by one each second, which lab
 every units digit seen in the next ten seconds.
 
 With the clock read, each moment of video is either inside a round at a known time, or
-it is not live action (a replay, a break, the walkouts).
+it is not live action (a replay, a break, the walkouts, a stopped clock).
 """
 
 from __future__ import annotations
@@ -212,8 +212,21 @@ def read_clock(sample: Sample, templates: NDArray[np.float32]) -> int | None:
 
 
 @dataclass(frozen=True)
+class Stretch:
+    """Part of a round through which the clock ran without stopping."""
+
+    start_s: float  # video time at which the clock would have stood at the full five minutes
+    first_s: float  # first and last video times with a reading
+    last_s: float
+
+
+@dataclass(frozen=True)
 class RoundSpan:
-    """One round as it appears in the video."""
+    """One round as it appears in the video.
+
+    The referee can stop the clock while the video runs on, so a round is one or more
+    stretches, each with its own start. Between two stretches the clock was stopped.
+    """
 
     number: int
     start_s: float  # video time at which the clock stood at the full five minutes
@@ -221,34 +234,52 @@ class RoundSpan:
     last_s: float
     lowest_remaining: int  # the smallest reading: 0 for a completed round
     readings: int
+    stretches: tuple[Stretch, ...]
 
     def elapsed(self, video_s: float) -> float:
-        """Seconds of the round gone at a moment of video."""
-        return video_s - self.start_s
+        """Seconds of the round gone at a moment of video. It holds while the clock is stopped."""
+        gone = 0.0
+        for stretch in self.stretches:
+            if video_s < stretch.first_s:
+                break
+            gone = min(video_s, stretch.last_s) - stretch.start_s
+        return gone
 
     @property
     def length_s(self) -> int:
         return ROUND_SECONDS - self.lowest_remaining
 
+    @property
+    def live_s(self) -> float:
+        """Seconds of video from the first to the last reading of each stretch."""
+        return sum(stretch.last_s - stretch.first_s for stretch in self.stretches)
 
-def find_rounds(
-    readings: Iterable[tuple[float, int]], *, tolerance_s: float = 1.5, min_readings: int = 20
-) -> list[RoundSpan]:
-    """Group clock readings into rounds.
+    @property
+    def stopped_s(self) -> float:
+        """How far the clock fell behind the video during the round."""
+        return self.stretches[-1].start_s - self.stretches[0].start_s
 
-    `readings` are (video time, seconds left). A reading says when its round began: the
-    video time minus the seconds already gone. While the video runs uncut through a
-    round, its readings agree on that start to within the second the clock holds each
-    value for. So rounds are the start times many readings agree on, taken most
-    popular first. A misread, or a clock sitting at 5:00 before the bell, agrees with
-    too few others and belongs to no round.
+
+def _pieces(
+    times: NDArray[np.float64],
+    left: NDArray[np.int_],
+    tolerance_s: float,
+    min_readings: int,
+    gap_s: float,
+) -> list[NDArray[np.intp]]:
+    """Runs of readings that agree on when the clock began, as indices in time order.
+
+    A reading says when the clock began counting: the video time minus the seconds
+    already gone. While the video runs uncut and the clock is not stopped, readings
+    agree on that start to within the second the clock holds each value for. Groups
+    are taken most popular start first. A misread, or a clock sitting at 5:00 before
+    the bell, agrees with too few others and is left out. A group is then split at
+    every gap in time, and a run counts only if the clock falls during it: another
+    timer shown in the clock's place agrees with any start for a moment as it passes.
     """
-    rows = sorted(readings)
-    times = np.array([video_s for video_s, _ in rows], float)
-    left = np.array([remaining for _, remaining in rows], int)
     starts = times - (ROUND_SECONDS - left)
-    free = np.ones(len(rows), bool)
-    found = []
+    free = np.ones(len(times), bool)
+    pieces = []
     while free.sum() >= min_readings:
         candidates = np.sort(starts[free])
         # The window of this width holding the most readings.
@@ -261,29 +292,89 @@ def find_rounds(
             break
         if len(np.unique(left[members])) < 5:
             continue  # a clock that is not counting
-        found.append(members)
-    spans: list[RoundSpan] = []
-    for members in sorted(found, key=lambda chosen: float(starts[chosen].min())):
+        chosen = np.flatnonzero(members)
+        for run in np.split(chosen, np.flatnonzero(np.diff(times[chosen]) > gap_s) + 1):
+            if left[run[-1]] < left[run[0]]:
+                pieces.append(run)
+    return sorted(pieces, key=lambda run: float(times[run[0]]))
+
+
+def _stretches(
+    times: NDArray[np.float64], starts: NDArray[np.float64], tolerance_s: float
+) -> tuple[Stretch, ...]:
+    """Cut a round's readings, in time order, where the clock falls out of step with the video."""
+    cuts = [0]
+    for index in range(1, len(times)):
+        if abs(starts[index] - starts[cuts[-1]]) > tolerance_s:
+            cuts.append(index)
+    return tuple(
+        Stretch(
+            # The clock holds each value for a second, so the earliest start any
+            # reading implies is the moment it first showed the full five minutes.
+            start_s=float(np.percentile(starts[first:last], 5)),
+            first_s=float(times[first]),
+            last_s=float(times[last - 1]),
+        )
+        for first, last in zip(cuts, [*cuts[1:], len(times)], strict=True)
+    )
+
+
+def find_rounds(
+    readings: Iterable[tuple[float, int]],
+    *,
+    tolerance_s: float = 1.5,
+    min_readings: int = 20,
+    gap_s: float = 5.0,
+) -> list[RoundSpan]:
+    """Group clock readings into rounds.
+
+    `readings` are (video time, seconds left). Readings that agree on when the clock
+    began are found first, which sets misreads aside. Within a round the clock only
+    falls: when the referee stops it and the video runs on, it resumes where it
+    stopped. So a round is every such group until the clock goes back up, and it is
+    cut into the stretches through which the clock kept step with the video.
+    """
+    rows = sorted(readings)
+    times = np.array([video_s for video_s, _ in rows], float)
+    left = np.array([remaining for _, remaining in rows], int)
+    starts = times - (ROUND_SECONDS - left)
+    rounds: list[list[NDArray[np.intp]]] = []
+    for piece in _pieces(times, left, tolerance_s, min_readings, gap_s):
+        if rounds:
+            earlier = np.concatenate(rounds[-1])
+            earlier = earlier[times[earlier] < times[piece[0]]]
+            # Two seconds of slack: a reading is a whole second, taken at any moment of it.
+            if len(earlier) == 0 or left[piece[0]] <= left[earlier].min() + 2:
+                rounds[-1].append(piece)
+                continue
+        rounds.append([piece])
+    spans = []
+    for number, pieces in enumerate(rounds, 1):
+        members = np.sort(np.concatenate(pieces))
+        stretches = _stretches(times[members], starts[members], tolerance_s)
         spans.append(
             RoundSpan(
-                number=len(spans) + 1,
-                # The clock holds each value for a second, so the earliest start any
-                # reading implies is the moment it first showed the full five minutes.
-                start_s=float(np.percentile(starts[members], 5)),
-                first_s=float(times[members].min()),
-                last_s=float(times[members].max()),
+                number=number,
+                start_s=stretches[0].start_s,
+                first_s=float(times[members[0]]),
+                last_s=float(times[members[-1]]),
                 lowest_remaining=int(left[members].min()),
-                readings=int(members.sum()),
+                readings=len(members),
+                stretches=stretches,
             )
         )
     return spans
 
 
 def locate(spans: Sequence[RoundSpan], video_s: float) -> tuple[int, float] | None:
-    """The round and seconds elapsed at a moment of video, or None between rounds."""
+    """The round and seconds elapsed at a moment of video, or None outside the rounds.
+
+    A moment between two stretches of a round, when the clock was stopped, is outside.
+    """
     for span in spans:
-        if span.first_s <= video_s <= span.last_s:
-            return span.number, span.elapsed(video_s)
+        for stretch in span.stretches:
+            if stretch.first_s <= video_s <= stretch.last_s:
+                return span.number, video_s - stretch.start_s
     return None
 
 

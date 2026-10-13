@@ -163,6 +163,42 @@ def test_rounds_are_found_from_readings_that_agree_on_when_the_round_began() -> 
     assert locate(spans, 5.0) is None  # before the bell
 
 
+def test_a_stopped_clock_does_not_split_a_round() -> None:
+    first = _countdown(10.0, 300, 0)
+    before = _countdown(320.0, 300, 40)  # the referee calls time with 0:40 left
+    # For thirty seconds another timer counts up where the clock was. As it passes
+    # 0:19 and 0:20 it agrees, for a moment, with the round's own start.
+    timer = [(581.0 + tick / 10, tick // 10) for tick in range(300)]
+    after = _countdown(350.0, 39, 0)  # the clock resumes where it stopped
+    spans = find_rounds(sorted([*first, *before, *timer, *after]))
+    assert [span.length_s for span in spans] == [300, 300]
+    one, two = spans
+    assert len(one.stretches) == 1 and one.stopped_s == 0
+    assert two.readings == len(before) + len(after) and len(two.stretches) == 2
+    assert two.start_s == pytest.approx(320.0, abs=0.1)
+    assert two.stopped_s == pytest.approx(30.0, abs=0.2)
+    assert two.live_s == pytest.approx(300.0, abs=1.0)
+    # Each stretch counts from its own start: thirty seconds apart.
+    for video_s, start_s in ((400.0, 320.0), (630.0, 350.0)):
+        where = locate(spans, video_s)
+        assert where is not None and where[0] == 2
+        assert where[1] == pytest.approx(video_s - start_s, abs=0.1)
+    assert locate(spans, 600.5) is None  # the clock is stopped, whatever the other timer shows
+    assert two.elapsed(600.5) == pytest.approx(261.0, abs=0.2)  # and holds at 0:39 left
+    assert two.elapsed(315.0) == 0.0
+
+
+def test_a_clock_that_slips_a_second_at_a_time_stays_one_round() -> None:
+    pieces = [(10.0, 300, 226), (11.0, 225, 151), (12.0, 150, 76), (13.0, 75, 0)]
+    readings = [reading for piece in pieces for reading in _countdown(*piece)]
+    (only,) = find_rounds(readings)
+    assert only.length_s == 300 and only.readings == len(readings)
+    assert only.start_s == pytest.approx(10.0, abs=0.1)
+    assert only.stopped_s == pytest.approx(3.0, abs=0.2)
+    where = locate([only], 300.0)
+    assert where is not None and where[1] == pytest.approx(287.0, abs=0.1)
+
+
 def test_fight_clock_reads_a_whole_synthetic_fight() -> None:
     readings = [*_countdown(30.0, 300, 0), *_countdown(340.0, 300, 0)]
     spans, read = fight_clock(_samples(readings))

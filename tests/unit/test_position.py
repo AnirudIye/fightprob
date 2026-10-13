@@ -8,14 +8,19 @@ from numpy.typing import NDArray
 
 from fightprob.video.poses import (
     KEYPOINTS,
+    L_ELBOW,
     L_HIP,
     L_KNEE,
     L_SHOULDER,
+    L_WRIST,
+    NOSE,
     R_HIP,
     R_KNEE,
     R_SHOULDER,
+    SPOTS,
     Poses,
     patch_colour,
+    spot_colours,
 )
 from fightprob.video.position import (
     CLINCH,
@@ -83,6 +88,7 @@ def _poses(frames: list[list[Someone]], rounds: list[int] | None = None) -> Pose
         scores=scores,
         shorts=shorts,
         upper=upper,
+        spots=np.full((count, people, len(SPOTS), 3), np.nan, np.float32),
         width=1280,
         height=720,
     )
@@ -211,6 +217,26 @@ def test_patch_colour_is_the_median_inside_the_keypoints() -> None:
     points[L_KNEE], points[R_KNEE] = (60, 101), (61, 101)  # a sliver: too small to trust
     points[L_HIP], points[R_HIP] = (60, 100), (61, 100)
     assert np.isnan(patch_colour(frame, points, scores, lower)).all()
+
+
+def test_spot_colours_are_read_at_points_along_the_body() -> None:
+    frame = np.zeros((400, 400, 3), np.uint8)
+    frame[195:230, 180:220] = (10, 10, 200)  # red shorts just below the hips
+    frame[150:170, 290:330] = (200, 30, 30)  # a blue glove beyond the left wrist
+    points = np.zeros((KEYPOINTS, 2), np.float32)
+    scores: NDArray[np.float32] = np.full(KEYPOINTS, 0.9, np.float32)
+    points[L_HIP], points[R_HIP] = (190, 200), (210, 200)
+    points[L_KNEE], points[R_KNEE] = (190, 300), (210, 300)
+    points[L_ELBOW], points[L_WRIST] = (200, 160), (280, 160)
+    scores[NOSE] = 0.1
+    box = np.array([150, 50, 250, 350], np.float32)
+    colours = spot_colours(frame, points, scores, box)
+    named = dict(zip(SPOTS, colours.tolist(), strict=True))
+    assert named["pelvis"] == [10, 10, 200]  # a tenth of the way from the hips to the knees
+    assert named["left_hand"] == [200, 30, 30]  # 1.3 times the forearm from the elbow
+    assert named["left_wrist"] == [0, 0, 0]  # the wrist itself is short of the glove
+    assert np.isnan(named["head"]).all()  # the nose was not seen
+    assert colours.shape == (len(SPOTS), 3)
 
 
 def test_poses_survive_a_round_trip_to_disk(tmp_path: Path) -> None:

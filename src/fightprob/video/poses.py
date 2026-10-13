@@ -1,8 +1,8 @@
 """Find the people in live frames and estimate their poses.
 
 Only numbers leave this module: boxes, 17 body keypoints per person with a confidence
-each, and two colours per person (shorts and upper body) for telling the fighters and
-the referee apart later. No pixels are kept.
+each, and a few colours per person (two large patches and nine small spots) for telling
+the fighters and the referee apart later. No pixels are kept.
 
 Needs the optional `video` dependency group and the pinned weights.
 """
@@ -27,8 +27,24 @@ Array = NDArray[np.float32]
 NOSE, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE = (
     0, 5, 6, 11, 12, 13, 14, 15, 16,
 )  # fmt: skip
+L_ELBOW, R_ELBOW, L_WRIST, R_WRIST = 7, 8, 9, 10
 KEYPOINTS = 17
 VISIBLE = 0.3  # a keypoint scored below this is treated as not seen
+
+# Small spots whose colour may tell one fighter from the other: where the shorts always
+# are, the wrists and hands (the tape and the gloves), the chest and the head. Each is a
+# point some share of the way from the middle of one group of keypoints to another's.
+SPOTS: dict[str, tuple[tuple[int, ...], tuple[int, ...], float]] = {
+    "pelvis": ((L_HIP, R_HIP), (L_KNEE, R_KNEE), 0.1),
+    "left_thigh": ((L_HIP,), (L_KNEE,), 0.25),
+    "right_thigh": ((R_HIP,), (R_KNEE,), 0.25),
+    "left_wrist": ((L_ELBOW,), (L_WRIST,), 1.0),
+    "right_wrist": ((R_ELBOW,), (R_WRIST,), 1.0),
+    "left_hand": ((L_ELBOW,), (L_WRIST,), 1.3),
+    "right_hand": ((R_ELBOW,), (R_WRIST,), 1.3),
+    "chest": ((L_SHOULDER, R_SHOULDER), (L_HIP, R_HIP), 0.3),
+    "head": ((NOSE,), (NOSE,), 0.0),
+}
 
 
 @dataclass(frozen=True)
@@ -43,6 +59,7 @@ class Poses:
     scores: Array  # (frames, people, 17)
     shorts: Array  # (frames, people, 3) median colour between hips and knees, BGR
     upper: Array  # (frames, people, 3) median colour between shoulders and hips, BGR
+    spots: Array  # (frames, people, spots, 3) median colour of each of SPOTS, BGR
     width: int
     height: int
 
@@ -78,6 +95,27 @@ def patch_colour(
         np.float32
     )
     return colour
+
+
+def spot_colours(frame: NDArray[Any], points: Array, scores: Array, box: Array) -> Array:
+    """Median colour of a small square at each of SPOTS, NaN where its keypoints are not seen.
+
+    The square's size follows the person's: a fortieth of the box's mean side each way.
+    """
+    x1, y1, x2, y2 = (float(value) for value in box)
+    reach = max(2, round(0.025 * max((x2 - x1) * (y2 - y1), 0.0) ** 0.5))
+    height, width = frame.shape[:2]
+    colours = np.full((len(SPOTS), 3), np.nan, np.float32)
+    for index, (start, end, share) in enumerate(SPOTS.values()):
+        if (scores[[*start, *end]] < VISIBLE).any():
+            continue
+        origin = points[list(start)].mean(axis=0)
+        x, y = origin + share * (points[list(end)].mean(axis=0) - origin)
+        left, right = int(max(x - reach, 0)), int(min(x + reach, width - 1)) + 1
+        top, bottom = int(max(y - reach, 0)), int(min(y + reach, height - 1)) + 1
+        if right - left >= 2 and bottom - top >= 2:
+            colours[index] = np.median(frame[top:bottom, left:right].reshape(-1, 3), axis=0)
+    return colours
 
 
 def load_tools(
@@ -133,7 +171,7 @@ def extract(
     fps = capture.get(cv2.CAP_PROP_FPS)
     width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    rows: list[tuple[float, int, float, Array, Array, Array, Array, Array]] = []
+    rows: list[tuple[float, int, float, Array, Array, Array, Array, Array, Array]] = []
     index = 0
     while capture.grab():
         video_s = index / fps
@@ -149,6 +187,7 @@ def extract(
         scores = np.full((people, KEYPOINTS), np.nan, np.float32)
         shorts = np.full((people, 3), np.nan, np.float32)
         upper = np.full((people, 3), np.nan, np.float32)
+        spots = np.full((people, len(SPOTS), 3), np.nan, np.float32)
         found = np.asarray(detect(frame), np.float32).reshape(-1, 4)
         if len(found):
             areas = (found[:, 2] - found[:, 0]) * (found[:, 3] - found[:, 1])
@@ -161,7 +200,10 @@ def extract(
                 trunk = (L_SHOULDER, R_SHOULDER, L_HIP, R_HIP)
                 shorts[person] = patch_colour(frame, points[person], confidence[person], lower_body)
                 upper[person] = patch_colour(frame, points[person], confidence[person], trunk)
-        rows.append((video_s, where[0], where[1], boxes, keypoints, scores, shorts, upper))
+                spots[person] = spot_colours(
+                    frame, points[person], confidence[person], found[person]
+                )
+        rows.append((video_s, where[0], where[1], boxes, keypoints, scores, shorts, upper, spots))
         if log is not None and len(rows) % 2000 == 0:
             log(f"{len(rows)} frames, round {where[0]} at {where[1]:.0f} s")
     capture.release()
@@ -176,6 +218,7 @@ def extract(
         scores=np.stack([row[5] for row in rows]),
         shorts=np.stack([row[6] for row in rows]),
         upper=np.stack([row[7] for row in rows]),
+        spots=np.stack([row[8] for row in rows]),
         width=width,
         height=height,
     )

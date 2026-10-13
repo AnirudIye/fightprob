@@ -246,3 +246,7 @@ def test_poses_survive_a_round_trip_to_disk(tmp_path: Path) -> None:
     assert (again.width, again.height) == (1280, 720)
     assert again.round.tolist() == [1, 1, 2]
     assert np.array_equal(again.keypoints, poses.keypoints, equal_nan=True)
+    # A file from before a field was kept says so, instead of failing on the missing name.
+    np.savez_compressed(tmp_path / "old.npz", boxes=poses.boxes, width=1280, height=720)
+    with pytest.raises(ValueError, match="extract it again"):
+        Poses.load(tmp_path / "old.npz")

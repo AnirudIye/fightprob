@@ -70,6 +70,9 @@ class Poses:
     @classmethod
     def load(cls, path: Path) -> Poses:
         with np.load(path) as stored:
+            missing = sorted(set(cls.__annotations__) - set(stored.files))
+            if missing:
+                raise ValueError(f"{path} was stored before {missing} were kept; extract it again")
             fields = {name: stored[name] for name in cls.__annotations__}
         return cls(**{**fields, "width": int(fields["width"]), "height": int(fields["height"])})
 

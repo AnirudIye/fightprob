@@ -182,11 +182,11 @@ orders filled.
 |---|---|---|---|---|
 | Far venue only | 6 | 3 | $206 | +$239 |
 | With the hedge | 6 | 3 | $490 | -$45 |
-| Model against Kalshi alone, same thresholds | 279 | 250 | $25,159 | -$1,379 (95% -$6,625 to +$3,822) |
+| Model against Kalshi alone, same thresholds, wherever Kalshi has a fresh price | 434 | 303 | $28,792 | +$1,213 (95% -$5,031 to +$8,729) |
 | Venues 6 points apart, no model, hedged | 40 | 15 | $1,454 | -$484 (95% -$1,072 to +$120) |
 
 **There is no evidence of a profit here.** The +$239 is one 20-cent underdog that won;
-the other two filled trades lost. Looser thresholds give up to 90 signals, and every
+the other two filled trades lost. Looser thresholds give up to 83 signals, and every
 interval on their profit includes zero, with the sign changing from one setting to the
 next. The rule rarely fires because the venues are within 5 points of each other at
 97% of round breaks while the model is typically 11 points from both. Further limits:

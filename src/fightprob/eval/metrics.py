@@ -9,9 +9,13 @@ import polars as pl
 
 
 def correct(probability: str) -> pl.Expr:
-    """1 for a correct pick and 0 for a wrong one; exactly 0.5 counts as half a pick."""
+    """1 for a correct pick and 0 for a wrong one; exactly 0.5 counts as half a pick.
+
+    A NaN probability is no pick at all and stays NaN, so an accuracy over it is NaN too.
+    """
     p = pl.col(probability)
-    return pl.when(p == 0.5).then(0.5).otherwise(((p > 0.5) == pl.col("a_won")).cast(pl.Float64))
+    right = ((p > 0.5) == pl.col("a_won")).cast(pl.Float64)
+    return pl.when(p.is_nan()).then(float("nan")).when(p == 0.5).then(0.5).otherwise(right)
 
 
 def surprise(probability: str) -> pl.Expr:

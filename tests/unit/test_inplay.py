@@ -1,3 +1,4 @@
+import math
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -147,6 +148,14 @@ def test_blend_is_the_midpoint_in_log_odds() -> None:
     blended = frame.select(blended=blend("p", "q"))["blended"].to_list()
     assert blended[0] == pytest.approx(0.5)
     assert blended[1] == pytest.approx(2 / 3)  # odds 1 and 4 average to odds 2
+
+
+def test_a_nan_probability_is_no_pick() -> None:
+    frame = pl.DataFrame({"p": [0.7, 0.3, 0.5, float("nan")], "a_won": [True, True, False, True]})
+    picks = frame.select(correct("p").alias("pick"))["pick"].to_list()
+    assert picks[:3] == [1.0, 0.0, 0.5]
+    assert math.isnan(picks[3])
+    assert math.isnan(frame.select(correct("p").mean().alias("acc"))["acc"][0])
 
 
 def test_bootstrap_gap_resamples_whole_fights() -> None:

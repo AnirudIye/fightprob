@@ -8,6 +8,7 @@ from fightprob.video.identity import (
     left_foot_forward,
     orient,
     redness,
+    stance_check,
     tracklets,
 )
 from fightprob.video.poses import KEYPOINTS, L_ANKLE, L_HIP, R_ANKLE, R_HIP, SPOTS, Poses
@@ -142,3 +143,13 @@ def test_the_feet_say_which_fighter_stands_orthodox() -> None:
     red_left, blue_left = left_foot_forward(poses, identify(poses))
     assert red_left == 1.0
     assert blue_left == pytest.approx(6 / 34)
+
+
+def test_the_stances_on_record_say_whether_the_red_corner_is_right() -> None:
+    assert stance_check(1.0, 0.18, "Orthodox", "Southpaw") == "agrees"
+    assert stance_check(1.0, 0.18, "Southpaw", "Orthodox") == "DISAGREES"
+    # Nothing to say without one of each stance on record, or without a clear gap.
+    assert stance_check(0.9, 0.1, "Orthodox", "Orthodox") == "n/a"
+    assert stance_check(0.9, 0.1, "Switch", "Southpaw") == "n/a"
+    assert stance_check(0.1, 0.09, "Southpaw", "Orthodox") == "unclear"
+    assert stance_check(float("nan"), 0.9, "Southpaw", "Orthodox") == "unclear"

@@ -12,6 +12,10 @@ belong to the red corner.
 The cues are independent: one looks at the hips and thighs, the other at the wrists. So
 the share of frames in which they put the two fighters in the same order measures them
 both, with nothing labelled by hand.
+
+Whether the redder wrists really are the red corner is checked against the stances on
+record: an orthodox fighter stands with the left foot forward and a southpaw with the
+right, so where one of each is on record, the feet say which named fighter is which.
 """
 
 from __future__ import annotations
@@ -226,3 +230,27 @@ def left_foot_forward(
         clear = seen & (np.abs(left_ahead) > min_step * leg)
         shares.append(float((left_ahead[clear] > 0).mean()) if clear.any() else float("nan"))
     return shares[0], shares[1]
+
+
+ORTHODOX, SOUTHPAW = "Orthodox", "Southpaw"
+
+
+def stance_check(
+    red_left: float,
+    blue_left: float,
+    red_stance: str | None,
+    blue_stance: str | None,
+    *,
+    margin: float = 0.3,
+) -> str:
+    """Do the feet put the red corner where the stances on record say it is?
+
+    Only a fight with one orthodox and one southpaw on record can say. "unclear" when the
+    two fighters' shares of left-foot-forward frames are within `margin` of each other,
+    as when one of them fought in the other stance that night.
+    """
+    if {red_stance, blue_stance} != {ORTHODOX, SOUTHPAW}:
+        return "n/a"
+    if not abs(red_left - blue_left) >= margin:  # also when either is NaN
+        return "unclear"
+    return "agrees" if (red_left > blue_left) == (red_stance == ORTHODOX) else "DISAGREES"

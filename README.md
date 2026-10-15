@@ -17,7 +17,8 @@ first step, on 30 fights: the fight clock is read off the broadcast (the officia
 rounds and finish time on all 30), and the seconds spent at distance, in the clinch and
 on the ground are estimated from pose, to within 11 seconds a round of UFC's own
 figures on fights the thresholds never saw. Where both fighters are in view they are
-told apart by two cues that agree 98% of the time. A cross-venue research engine
+told apart by two cues that agree 98% of the time, and which of them is the red corner
+was confirmed on 14 fights, by eye and by their stance. A cross-venue research engine
 compares Kalshi and Polymarket quotes in simulation, and a paper-trading test covers
 the case where the model sides with one venue against the other.
 

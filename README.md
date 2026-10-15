@@ -370,8 +370,9 @@ is git-ignored. `corpus/manifest.csv` holds video ids and fight ids only. Video 
 downloaded by the user and referenced by id and timestamp.
 
 Each fight's prior is the vig-free sportsbook probability where one exists, otherwise
-the Kalshi price from a window that ends safely before the first bell. On the fights
-that have both, the two agree to within 1.6 points on average.
+the Kalshi price over the hour that ends five minutes before the first bell, as UFC's
+live feed logs it. Nothing about the result is used to place that window. On the 302
+fights that have both, the two differ by 1.7 points on average.
 
 ## Dependency safety
 

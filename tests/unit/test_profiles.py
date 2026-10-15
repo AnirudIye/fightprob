@@ -73,6 +73,22 @@ def test_changing_a_later_fight_does_not_change_an_earlier_profile() -> None:
             assert first[name] == second[name], (fight_id, name)
 
 
+def test_the_average_fighter_is_taken_from_earlier_dates_only() -> None:
+    finished_later = FIGHTS.with_columns(
+        method_class=pl.when(pl.col("fight_id") == "three")
+        .then(pl.lit("submission"))
+        .otherwise(pl.col("method_class"))
+    )
+    before, after = fighter_profiles(FIGHTS, ROUNDS), fighter_profiles(finished_later, ROUNDS)
+    rates = ("win_rate", "finish_win_rate", "finished_rate", "decision_rate")
+    for side in ("a", "b"):
+        first, second = _profile(before, "three", side), _profile(after, "three", side)
+        assert all(first[name] == second[name] for name in rates)
+    # Dee's debut: the two earlier fights had one finish among their four sides' wins.
+    assert _profile(before, "three", "b")["finish_win_rate"] == pytest.approx(1 / 4)
+    assert _profile(before, "one", "a")["win_rate"] is None  # nothing earlier to average
+
+
 def test_two_fights_on_one_date_do_not_see_each_other() -> None:
     same_day = FIGHTS.with_columns(
         event_date=pl.when(pl.col("fight_id") == "two")

@@ -91,15 +91,32 @@ def fighter_profiles(fights: pl.DataFrame, rounds: pl.DataFrame) -> pl.DataFrame
         on=["fighter", "event_date"],
     )
 
-    n = pl.col("past_one")
-    population = long.select(
-        win=pl.col("won").mean(),
-        finish_win=pl.col("won_by_finish").mean(),
-        finished=pl.col("was_finished").mean(),
-        distance=pl.col("went_distance").mean(),
-    ).row(0, named=True)
+    # The average fighter is also taken from earlier dates only. On the first date there is
+    # no earlier fight, so the rates are null.
+    averaged = ("won", "won_by_finish", "was_finished", "went_distance")
+    population = (
+        long.group_by("event_date")
+        .agg(pl.len().alias("sides"), *[pl.col(name).cast(pl.Float64).sum() for name in averaged])
+        .sort("event_date")
+        .select(
+            "event_date",
+            *[
+                (
+                    (pl.col(name).cum_sum() - pl.col(name))
+                    / (pl.col("sides").cum_sum() - pl.col("sides"))
+                )
+                .fill_nan(None)
+                .alias(f"average_{name}")
+                for name in averaged
+            ],
+        )
+    )
+    past = past.join(population, on="event_date")
 
-    def rate(column: str, average: float) -> pl.Expr:
+    n = pl.col("past_one")
+
+    def rate(column: str) -> pl.Expr:
+        average = pl.col(f"average_{column}")
         return (pl.col(f"past_{column}") + PRIOR_FIGHTS * average) / (n + PRIOR_FIGHTS)
 
     rounds_seen = pl.col("past_rounds_fought")
@@ -108,10 +125,10 @@ def fighter_profiles(fights: pl.DataFrame, rounds: pl.DataFrame) -> pl.DataFrame
         "fight_id",
         "side",
         fights=n,
-        win_rate=rate("won", population["win"]),
-        finish_win_rate=rate("won_by_finish", population["finish_win"]),
-        finished_rate=rate("was_finished", population["finished"]),
-        decision_rate=rate("went_distance", population["distance"]),
+        win_rate=rate("won"),
+        finish_win_rate=rate("won_by_finish"),
+        finished_rate=rate("was_finished"),
+        decision_rate=rate("went_distance"),
         sig_margin_per_round=(pl.col("past_sig") - pl.col("past_sig_against")) / (rounds_seen + 3),
         # Strike margin in rounds three onwards: positive for fighters who finish strong.
         late_sig_margin=(pl.col("past_late_sig") - pl.col("past_late_sig_against"))

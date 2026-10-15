@@ -160,9 +160,9 @@ as an option (`--refit-months 6`), not claimed as a gain.
 
 A model that also reads the Kalshi price does beat the current model on new fights.
 With weights fitted on fights before April 2026 (0.95 on the price at the bell, 0.42 on
-the model) and scored on the 202 fights after: 77.8% against 72.8% (+5.0 points,
-interval +1.0 to +8.9). It is still worse than the price by itself (80.2%; -2.3 points,
--4.3 to -0.5), so the best available predictor on these fights is the market price,
+the model) and scored on the 202 fights after: 78.0% against 73.0% (+5.0 points,
+interval +1.0 to +9.0). It is still worse than the price by itself (80.2%; -2.1 points,
+-4.1 to -0.3), so the best available predictor on these fights is the market price,
 and the statistics add nothing to it. Reproduce with
 `uv run fightprob eval market --anchor-from 2026-04-01`.
 

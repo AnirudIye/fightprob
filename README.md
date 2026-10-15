@@ -152,10 +152,10 @@ goes the distance (log-loss -0.0086, interval -0.0180 to -0.0001). That does not
 the winner prediction, because who wins depends only weakly on how.
 
 The refit was the one candidate taken to the test fights, once. Refitting the base
-models every six months, instead of freezing them in October 2023, gives 76.1% against
-75.8% over the 1,000 test fights (+0.3 points, interval -0.3 to +0.9; log-loss -0.002,
+models every six months, instead of freezing them in October 2023, gives 76.0% against
+75.8% over the 1,000 test fights (+0.25 points, interval -0.3 to +0.8; log-loss -0.002,
 -0.005 to 0.000), and 74.2% against 72.8% over the 202 most recent (+1.3 points, 0.0 to
-+2.8). The direction matches validation and the size is within noise, so it is offered
++2.7). The direction matches validation and the size is within noise, so it is offered
 as an option (`--refit-months 6`), not claimed as a gain.
 
 A model that also reads the Kalshi price does beat the current model on new fights.

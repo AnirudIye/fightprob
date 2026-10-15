@@ -130,6 +130,18 @@ def test_market_prices_are_attached_per_offset_and_capped_at_the_next_round() ->
     assert f2[market_column(0)] == pytest.approx(0.75)
 
 
+def test_a_round_logged_at_an_impossible_length_is_left_out() -> None:
+    short = BELL - timedelta(seconds=120)
+    times = _round_times(50).with_columns(
+        start_ts=pl.when(pl.col("fight_id") == "f2")
+        .then(pl.lit(short, dtype=TS))
+        .otherwise(pl.col("start_ts"))
+    )
+    trades = pl.DataFrame([_trade("F1-A", -2, 6000), _trade("F2-B", -1, 2500)], schema=TRADE_SCHEMA)
+    timed = attach_market_prices(_scored(), times, LINKS, trades, [0])
+    assert timed["fight_id"].to_list() == ["f1"]  # f2's round was logged as two minutes
+
+
 def test_blend_is_the_midpoint_in_log_odds() -> None:
     frame = pl.DataFrame({"p": [0.9, 0.5], "q": [0.1, 0.8]})
     blended = frame.select(blended=blend("p", "q"))["blended"].to_list()

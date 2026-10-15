@@ -92,11 +92,13 @@ def attach_market_prices(
 ) -> pl.DataFrame:
     """Add the Kalshi price at each checkpoint, one column per offset from the bell.
 
-    Checkpoints without a Kalshi market or a logged bell are dropped; a checkpoint with
-    no recent trade keeps a null price.
+    Checkpoints without a Kalshi market, a logged bell or a plausible round length are
+    dropped; a checkpoint with no recent trade keeps a null price.
     """
     timed = timed_checkpoints(
-        scored.join(links.select("fight_id"), on="fight_id", how="semi"), round_times
+        scored.join(links.select("fight_id"), on="fight_id", how="semi"),
+        round_times,
+        plausible_rounds=True,
     )
     priced = attach_prices(timed, kalshi_prints(links, trades), offsets_s, window=window)
     return priced.drop("next_start_ts")

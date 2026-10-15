@@ -222,17 +222,17 @@ fights:
 | Bets where | Earlier fights | Later fights |
 |---|---|---|
 | The price paid was over 0.70 | +17.4% (+8.1% to +24.3%) | -2.2% (-14.6% to +9.1%) |
-| The model backs the pre-fight favourite | +37.3% (+7.5% to +67.5%) | -9.8% (-30.1% to +13.4%) |
-| The model backs its own scorecard leader | +33.8% (+1.9% to +75.0%) | +1.8% (-18.2% to +22.7%) |
-| The fight is three rounds | +34.9% (+1.3% to +76.8%) | -9.0% (-29.7% to +12.8%) |
+| The model backs the pre-fight favourite | +37.3% (+7.5% to +67.5%) | -10.6% (-30.9% to +13.8%) |
+| The model backs its own scorecard leader | +33.8% (+1.9% to +75.0%) | +1.3% (-18.8% to +22.4%) |
+| The fight is three rounds | +34.9% (+1.3% to +76.8%) | -9.7% (-30.0% to +14.1%) |
 | All four at once | +18.7% (+10.1% to +24.7%) | -2.4% (-18.5% to +11.0%) |
 
 **None of the patterns made money on fights that played no part in finding them.**
 The one that held its sign is the scorecard: when the model backs the fighter who leads
-on its own estimate of the cards, it roughly breaks even after fees (+1.8% on the later
-fights; -4.9% at Polymarket's prices; +5.3% and +5.8% with the refitted model). When it
-backs the fighter it has behind, it loses heavily (-55.3% on the later fights, interval
--86.4% to -13.9%). That is a reason not to place the second kind of bet. It is not a
+on its own estimate of the cards, it roughly breaks even after fees (+1.3% on the later
+fights; -6.3% at Polymarket's prices; +5.0% and +6.7% with the refitted model). When it
+backs the fighter it has behind, it loses heavily (-56.2% on the later fights, interval
+-86.6% to -16.4%). That is a reason not to place the second kind of bet. It is not a
 way to make money, and it was noticed after both halves had been seen, so its only fair
 test is on fights that have not happened yet: every fight after 10 October 2026, with
 `uv run fightprob eval patterns --refit-months 6 --split 2026-10-11`.

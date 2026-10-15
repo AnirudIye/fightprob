@@ -62,28 +62,29 @@ The hard baseline is the Kalshi price at the same moment. UFC's live feed logs t
 wall-clock time of every round start and end, and on finishes the Kalshi tape reacts
 within about a second of that log, so each round break can be timed exactly. The market
 price is the volume-weighted trade price over the 15 seconds ending at the stated
-offset from the bell. Test set: the 821 round breaks of 426 test fights that have a
-Kalshi market (May 2025 onwards).
+offset from the bell. Test set: the 814 round breaks of 425 test fights that have a
+Kalshi market (May 2025 onwards), leaving out the few rounds the feed logs as shorter
+than 295 s or longer than 720 s, which no real round is.
 
 | | Correct picks | Log-loss |
 |---|---|---|
-| Model (round statistics only) | 75.0% | 0.506 |
-| Kalshi, 60 s before the bell | 76.2% | 0.487 |
-| Kalshi, at the bell | 79.4% | 0.459 |
-| Kalshi, 60 s after the bell | 78.9% | 0.456 |
-| Equal blend of model and Kalshi (+60 s) | 77.8% | 0.463 |
-| Pre-fight favourite | 67.3% | 0.624 |
-| Stat-sheet leader | 70.3% | |
+| Model (round statistics only) | 75.1% | 0.506 |
+| Kalshi, 60 s before the bell | 76.1% | 0.488 |
+| Kalshi, at the bell | 79.3% | 0.460 |
+| Kalshi, 60 s after the bell | 78.9% | 0.457 |
+| Equal blend of model and Kalshi (+60 s) | 77.9% | 0.463 |
+| Pre-fight favourite | 67.1% | 0.625 |
+| Stat-sheet leader | 70.5% | |
 
-**The market is better than the model.** At the bell the model trails by 4.3 points
-(95% interval 1.2 to 7.4, resampling fights) and by 0.047 in log-loss (0.014 to 0.079).
+**The market is better than the model.** At the bell the model trails by 4.2 points
+(95% interval 1.2 to 7.6, resampling fights) and by 0.046 in log-loss (0.014 to 0.080).
 The model with the whole round's statistics is about level with the price from a minute
-before the round ended (1.2 points behind, interval -4.4 to +2.1). Averaging the model
-with the price does not improve on the price (log-loss +0.007, interval -0.011 to
+before the round ended (1.0 points behind, interval -4.5 to +2.3). Averaging the model
+with the price does not improve on the price (log-loss +0.007, interval -0.010 to
 +0.024), so round statistics add nothing detectable to what the market already knows.
 That is the gap the video work has to close. Two caveats: the model uses the final
 official statistics, which may differ slightly from what was available live, and the
-samples after rounds 3 and 4 are 36 and 33 fights. Reproduce with
+samples after rounds 3 and 4 are 35 and 32 fights. Reproduce with
 `uv run fightprob eval market`.
 
 ### The model, Kalshi and Polymarket side by side

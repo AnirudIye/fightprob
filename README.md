@@ -318,8 +318,16 @@ the two fighters in the same order measures both with nothing labelled by hand: 
 of frames on the choosing half, four of whose fights the method was written on, and
 98.5% on the half kept apart (`uv run fightprob video identity`). A fighter is named in
 a little over half of all frames. The rest are the clinch and the ground, where the two are one box and nothing
-yet says who is on top. That the redder wrists are the red corner has not been checked
-against anything that names the fighters.
+yet says who is on top.
+
+That the redder wrists belong to the red corner was then checked two ways. By eye, on
+twelve frames of five fights: the fighter labelled red wore red tape every time, and
+where a name was printed on the shorts it was the corner the official record gives.
+And by the feet: an orthodox fighter stands with the left foot forward and a southpaw
+with the right, so in the ten fights with one of each on record the feet say which
+named fighter is which. In nine of them they agree with the labels; in the tenth both
+fighters led with the right foot all night, which says nothing either way. None of the
+nine is among the five checked by eye. The same command reports this check.
 
 ## Setup
 

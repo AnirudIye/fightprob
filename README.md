@@ -244,7 +244,7 @@ bets to say anything. Reproduce with `uv run fightprob eval patterns`.
 **Checked again on 13 October 2026.** No UFC fight has taken place since the data ends
 on 10 October, so the forward test above still has no bets. Two things could be run.
 The order books of both venues were recorded for the 25 upcoming fights that both list
-(`uv run fightprob edge snapshot`, then `edge run`): the widest gap was 2 cents before
+(three polls, `uv run fightprob edge snapshot --polls 3`, then `edge run`): the widest gap was 2 cents before
 fees and minus 0.9 cents after, and no pair of orders would have locked in a profit.
 And the newest card on disk, 10 October, taken on its own with the refitted model:
 9 paper bets in 5 fights paid $856 and made $661, of which one bet (a fighter bought at
@@ -284,21 +284,23 @@ that every round splits like the average UFC round.
 |---|---|---|---|---|
 | First version, thresholds from two rounds of one fight | that fight | 5 | 10.4 s | 47.0 s |
 | The same | the 29 other fights | 81 | 29.0 s | 66.8 s |
-| With the referee told from dark skin | the 29 other fights | 81 | 18.5 s | 66.8 s |
+| With the referee told from black cloth by its warmth | the 29 other fights | 81 | 18.5 s | 66.8 s |
 | Thresholds chosen on 15 fights | those 15 | 50 | 8.7 s | 68.5 s |
 | The same thresholds | **the 15 fights kept apart** | 36 | **11.3 s** | 61.7 s |
 
 The first version did not survive other fights: 10 seconds on the fight it was written
-on, 29 on the rest. The worst case was a fight between two dark-skinned men in dark
-shorts, both of whom it set aside as the referee, because skin under arena lights is as
-dark as a black shirt. It is redder than it is blue, though, where cloth is neutral,
-and that test took the fight from 106 seconds to 31. The other fault was counting a
-lone fighter, his opponent out of view, as a clinch; a lone box no wider than half its
+on, 29 on the rest. Its worst case was `-Dkp5HBB9qw`, where both fighters' stored colours
+were dark above and below, so the rule set both aside as the referee. A patch in shadow
+can measure as dark as black cloth, but it is redder than blue, where black cloth is not.
+A warmth test (red minus blue above 10) keeps those patches as fighters; it took that
+fight from 106 seconds to 31 (10 with the chosen thresholds). The other fault was counting
+a lone fighter, the other out of view, as a clinch; a lone box no wider than half its
 height is now read as distance.
 
-The thresholds were then chosen on 15 fights and scored once on 15 others
-(`corpus/position_split.csv` says which, and was written before the second half was
-looked at; `uv run fightprob video positions --choose` reproduces it). On the fights
+The thresholds were then chosen on 15 fights and scored on 15 others (`corpus/position_split.csv` says which; it was written while the
+pose pass was still running. The default-threshold table for all 30 fights was printed in
+the same run that chose the new thresholds, before they were set; the choice used the 15
+fights only. `uv run fightprob video positions --choose` reproduces it). On the fights
 kept apart the error is 11.3 seconds per round and state: 10.5 for distance, 15.0 for
 the clinch and 8.5 for the ground. The middle fight is off by 5 seconds and the worst
 by 34; 69% of the figures are within 10 seconds and 82% within 20. All thirty fights

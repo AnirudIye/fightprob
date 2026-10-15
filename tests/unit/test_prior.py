@@ -120,6 +120,36 @@ def test_prefight_price_uses_only_trades_safely_before_the_first_bell() -> None:
     assert row["kalshi_prior_a"] == pytest.approx((0.60 * 300 + 0.70 * 100) / 400)
 
 
+def test_prefight_price_does_not_depend_on_the_result() -> None:
+    bell = CLOSE - timedelta(hours=2)
+    trades = [(bell - timedelta(minutes=20), 5500), (bell + timedelta(minutes=8), 9800)]
+
+    def prior(outcome: str) -> object:
+        fights = pl.DataFrame([_fight("f1", "Brendan Allen", "Chris Duncan", outcome=outcome)])
+        links = link_kalshi(
+            fights, pl.DataFrame([_event("ALLDUN", "Brendan Allen", "Chris Duncan")])
+        )
+        tape = pl.DataFrame(
+            [_trade(links["ticker_a"][0], when, price) for when, price in trades],
+            schema=TRADE_SCHEMA,
+        )
+        return prefight_prices(links, _bells("f1", bell), tape)["kalshi_prior_a"][0]
+
+    assert prior("a") == prior("b") == prior("draw") == pytest.approx(0.55)
+
+
+def test_fight_without_a_logged_bell_has_no_prior() -> None:
+    fights = pl.DataFrame([_fight("f1", "Brendan Allen", "Chris Duncan")])
+    links = link_kalshi(fights, pl.DataFrame([_event("ALLDUN", "Brendan Allen", "Chris Duncan")]))
+    trades = pl.DataFrame(
+        [_trade(links["ticker_a"][0], CLOSE - timedelta(hours=3), 6000)], schema=TRADE_SCHEMA
+    )
+    row = prefight_prices(links, _bells("other", CLOSE), trades).row(0, named=True)
+    assert row["cutoff_ts"] is None
+    assert row["kalshi_prior_a"] is None
+    assert row["kalshi_prior_trades"] == 0
+
+
 def test_fight_without_trades_in_the_window_has_no_prior() -> None:
     fights = pl.DataFrame([_fight("f1", "Brendan Allen", "Chris Duncan")])
     links = link_kalshi(fights, pl.DataFrame([_event("ALLDUN", "Brendan Allen", "Chris Duncan")]))

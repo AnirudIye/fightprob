@@ -1,8 +1,16 @@
 import numpy as np
 import pytest
 
-from fightprob.video.identity import SHORTS, WRISTS, identify, orient, redness, tracklets
-from fightprob.video.poses import KEYPOINTS, SPOTS, Poses
+from fightprob.video.identity import (
+    SHORTS,
+    WRISTS,
+    identify,
+    left_foot_forward,
+    orient,
+    redness,
+    tracklets,
+)
+from fightprob.video.poses import KEYPOINTS, L_ANKLE, L_HIP, R_ANKLE, R_HIP, SPOTS, Poses
 from fightprob.video.position import Thresholds, fighter_sized
 
 Colour = tuple[float, float, float]  # blue, green, red
@@ -110,3 +118,27 @@ def test_fighters_in_the_same_shorts_are_told_apart_by_the_tape_alone() -> None:
     who = identify(_poses(frames, shorts=(BLACK, BLACK)))
     assert who.red[:35].tolist() == slots[:35]
     assert who.apart == 0.0 and np.isnan(who.agreement)  # the shorts say nothing to check against
+
+
+def _stand(poses: Poses, frame: int, slot: int, left_forward: bool) -> None:
+    """Put a fighter's hips and feet in its box, one foot forward towards the other fighter."""
+    x1, _, x2, _ = poses.boxes[frame, slot]
+    middle = (x1 + x2) / 2
+    other = poses.boxes[frame, 1 - slot]
+    towards = 1.0 if (other[0] + other[2]) / 2 > middle else -1.0
+    step = 60.0 * towards * (1 if left_forward else -1)
+    poses.keypoints[frame, slot, [L_HIP, R_HIP]] = [[middle + 10, 350], [middle - 10, 350]]
+    poses.keypoints[frame, slot, L_ANKLE] = [middle + step / 2, 590]
+    poses.keypoints[frame, slot, R_ANKLE] = [middle - step / 2, 590]
+
+
+def test_the_feet_say_which_fighter_stands_orthodox() -> None:
+    frames, slots = _three_runs()
+    poses = _poses(frames)
+    for frame, red_slot in enumerate(slots[:35]):
+        _stand(poses, frame, red_slot, left_forward=True)  # the red corner stands orthodox
+        _stand(poses, frame, 1 - red_slot, left_forward=frame % 5 == 0)  # blue mostly not
+    poses.scores[0, :, L_ANKLE] = 0.1  # a foot not seen: the frame does not count
+    red_left, blue_left = left_foot_forward(poses, identify(poses))
+    assert red_left == 1.0
+    assert blue_left == pytest.approx(6 / 34)

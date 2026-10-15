@@ -23,7 +23,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from fightprob.video.poses import SPOTS, Poses
+from fightprob.video.poses import L_ANKLE, L_HIP, R_ANKLE, R_HIP, SPOTS, VISIBLE, Poses
 from fightprob.video.position import Thresholds, fighter_sized
 
 _NAMES = list(SPOTS)
@@ -202,3 +202,27 @@ def identify(poses: Poses, thresholds: Thresholds | None = None) -> Identity:
         if by_shorts.any()
         else 0.0,
     )
+
+
+def left_foot_forward(
+    poses: Poses, who: Identity, *, min_step: float = 0.15
+) -> tuple[float, float]:
+    """Share of frames in which each corner's fighter has the left foot forward: (red, blue).
+
+    Forward is towards the other fighter. Only frames where both fighters are named and
+    this one's hips and ankles are seen count, and only when the ankles are further apart
+    along that line than `min_step` of the height from hip to ankle. NaN if none count.
+    """
+    both = np.flatnonzero((who.red >= 0) & (who.blue >= 0))
+    shares = []
+    for me, them in ((who.red, who.blue), (who.blue, who.red)):
+        points = poses.keypoints[both, me[both]].astype(float)
+        seen = (poses.scores[both, me[both]][:, [L_HIP, R_HIP, L_ANKLE, R_ANKLE]] > VISIBLE).all(1)
+        other = poses.boxes[both, them[both]].astype(float)
+        hips_x = (points[:, L_HIP, 0] + points[:, R_HIP, 0]) / 2
+        towards = np.sign((other[:, 0] + other[:, 2]) / 2 - hips_x)
+        left_ahead = (points[:, L_ANKLE, 0] - points[:, R_ANKLE, 0]) * towards
+        leg = np.abs(points[:, L_ANKLE, 1] - points[:, L_HIP, 1]) + 1.0
+        clear = seen & (np.abs(left_ahead) > min_step * leg)
+        shares.append(float((left_ahead[clear] > 0).mean()) if clear.any() else float("nan"))
+    return shares[0], shares[1]

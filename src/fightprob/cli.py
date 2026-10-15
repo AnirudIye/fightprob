@@ -252,13 +252,25 @@ def _video_positions(args: argparse.Namespace) -> int:
 
 
 def _video_identity(args: argparse.Namespace) -> int:
-    """Which fighter is which in the stored poses, and how far shorts and tape agree."""
-    from fightprob.video.identity import identify
+    """Which fighter is which in the stored poses, how far shorts and tape agree, and
+    whether the feet put the red corner where the stances on record say."""
+    from fightprob.video.identity import identify, left_foot_forward, stance_check
     from fightprob.video.poses import Poses
 
     parts = (
         dict(pl.read_csv(args.split).select("video_id", "part").iter_rows())
         if args.split.exists()
+        else {}
+    )
+    live_path = args.processed / "live_fights.parquet"
+    stances: dict[str, tuple[str | None, str | None]] = (
+        {
+            row[0]: (row[1], row[2])
+            for row in pl.read_parquet(live_path)
+            .select("fight_id", "red_stance", "blue_stance")
+            .iter_rows()
+        }
+        if live_path.exists()
         else {}
     )
     rows = []
@@ -271,6 +283,10 @@ def _video_identity(args: argparse.Namespace) -> int:
             print(f"{folder.name}: left out ({error})")
             continue
         who = identify(poses)
+        red_left, blue_left = left_foot_forward(poses, who)
+        clock_file = folder / "clock.json"
+        notes = json.loads(clock_file.read_text()) if clock_file.exists() else {}
+        red_stance, blue_stance = stances.get(notes.get("fight_id", ""), (None, None))
         rows.append(
             {
                 "fight": folder.name,
@@ -280,14 +296,23 @@ def _video_identity(args: argparse.Namespace) -> int:
                 "followed": who.followed,
                 "agreement": who.agreement,
                 "apart": who.apart,
+                "red_left": red_left,
+                "blue_left": blue_left,
+                "stances": f"{red_stance or '?'}/{blue_stance or '?'}",
+                "stance": stance_check(red_left, blue_left, red_stance, blue_stance),
             }
         )
     if not rows:
         print(f"no fight with stored poses under {args.derived}; run `video batch` first")
         return 1
     table = pl.DataFrame(rows)
-    with pl.Config(tbl_rows=-1, tbl_cols=12, tbl_width_chars=160, tbl_hide_dataframe_shape=True):
-        print(table.with_columns(pl.col("named", "followed", "agreement", "apart").round(3)))
+    rounded = pl.col("named", "followed", "agreement", "apart", "red_left", "blue_left").round(3)
+    with pl.Config(tbl_rows=-1, tbl_cols=12, tbl_width_chars=200, tbl_hide_dataframe_shape=True):
+        print(table.with_columns(rounded))
+    print(
+        "red_left and blue_left: share of frames with the left foot forward (orthodox stands "
+        "so, a southpaw the other way)"
+    )
     for part, chosen in table.group_by("part", maintain_order=True):
         judged = chosen.filter(pl.col("agreement").is_not_nan())
         weight = (judged["frames"] * judged["named"]).to_numpy()
@@ -298,6 +323,13 @@ def _video_identity(args: argparse.Namespace) -> int:
             f"{100 * agreed:.1f}% of the frames where both were seen; a fighter is named in "
             f"{100 * named:.0f}% of all frames"
         )
+    verdicts = dict(table["stance"].value_counts().iter_rows())
+    opposite = sum(count for verdict, count in verdicts.items() if verdict != "n/a")
+    print(
+        f"red corner against the stances on record, in the {opposite} fights with one orthodox "
+        f"and one southpaw: {verdicts.get('agrees', 0)} agree, "
+        f"{verdicts.get('DISAGREES', 0)} disagree, {verdicts.get('unclear', 0)} unclear"
+    )
     return 0
 
 
@@ -1307,6 +1339,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     identity.add_argument("--derived", type=Path, default=Path("data/video/derived"))
     identity.add_argument("--split", type=Path, default=Path("corpus/position_split.csv"))
+    identity.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED_DIR)
     identity.set_defaults(func=_video_identity)
 
     add_edge_commands(groups)

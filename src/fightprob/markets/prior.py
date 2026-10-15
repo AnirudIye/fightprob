@@ -16,14 +16,12 @@ MAX_DATE_GAP_DAYS = 2
 FUZZY_MIN_SCORE = 0.8
 FUZZY_MIN_LEAD = 0.1
 
-# Prices count as pre-fight only if they are safely before the first bell. The bell is
-# located two ways and the earlier is used: back from the market close (which can lag the
-# result by anything from five minutes to hours) and back from the moment the tape shows
-# the fight was decided (which a stray late trade can push later).
-CLOSE_MARGIN = timedelta(minutes=20)
-RESOLVED_MARGIN = timedelta(minutes=15)
+# Prices count as pre-fight only if they are safely before the first bell, which UFC's
+# live feed logs (`round_times`). Its clock agrees with the tape to within seconds, so five
+# minutes is a wide margin. Nothing about the result is used, so the price can be read
+# the same way live.
+BELL_MARGIN = timedelta(minutes=5)
 WINDOW = timedelta(minutes=60)
-DECIDED_PRICE_E4 = 9000
 
 
 def _pair(row: Json) -> str:
@@ -116,36 +114,16 @@ def link_kalshi(fights: pl.DataFrame, kalshi_fights: pl.DataFrame) -> pl.DataFra
 
 
 def prefight_prices(
-    links: pl.DataFrame, fights: pl.DataFrame, trades: pl.DataFrame
+    links: pl.DataFrame, round_times: pl.DataFrame, trades: pl.DataFrame
 ) -> pl.DataFrame:
-    """Volume-weighted Kalshi probability that fighter A wins, from before the first bell.
+    """Volume-weighted Kalshi probability that fighter A wins, over the hour before `cutoff_ts`.
 
-    Also returns `resolved_ts`, the moment the tape shows the fight was decided: the last
-    trade of the winner's contract below 90 cents.
+    `cutoff_ts` is the logged start of round 1 less `BELL_MARGIN`. A fight whose first
+    bell is not logged gets no price.
     """
-    timing = links.join(
-        fights.select("fight_id", "outcome", "end_round", "end_time_s"), on="fight_id"
-    ).with_columns(
-        fight_wall=pl.duration(
-            seconds=(pl.col("end_round") - 1) * 360 + pl.col("end_time_s").fill_null(300)
-        ),
-        winner_ticker=pl.when(pl.col("outcome") == "a")
-        .then(pl.col("ticker_a"))
-        .when(pl.col("outcome") == "b")
-        .then(pl.col("ticker_b")),
-    )
-    resolved = (
-        trades.lazy()
-        .join(timing.lazy().select("fight_id", ticker="winner_ticker"), on="ticker")
-        .filter(pl.col("yes_price_e4") < DECIDED_PRICE_E4)
-        .group_by("fight_id")
-        .agg(resolved_ts=pl.col("created_ts").max())
-        .collect()
-    )
-    from_close = pl.col("close_ts") - pl.col("fight_wall") - CLOSE_MARGIN
-    from_tape = pl.col("resolved_ts") - pl.col("fight_wall") - RESOLVED_MARGIN
-    timing = timing.join(resolved, on="fight_id", how="left").with_columns(
-        cutoff_ts=pl.min_horizontal(from_close, from_tape)
+    first_bells = round_times.filter(pl.col("round") == 1).select("fight_id", "start_ts")
+    timing = links.join(first_bells, on="fight_id", how="left").with_columns(
+        cutoff_ts=pl.col("start_ts") - BELL_MARGIN
     )
     # A trade in fighter B's market at price p is a trade on fighter A at 1 - p.
     sides = pl.concat(
@@ -184,7 +162,6 @@ def prefight_prices(
             "ticker_b",
             "match",
             "close_ts",
-            "resolved_ts",
             "cutoff_ts",
         )  # fmt: skip
         .join(window, on="fight_id", how="left")

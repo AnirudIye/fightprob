@@ -87,31 +87,35 @@ def _trade(ticker: str, when: datetime, price_e4: int, count_e2: int = 100) -> J
     }
 
 
+def _bells(fight_id: str, start: datetime) -> pl.DataFrame:
+    return pl.DataFrame(
+        {
+            "fight_id": [fight_id, fight_id],
+            "round": [1, 2],
+            "start_ts": [start, start + timedelta(minutes=6)],
+            "end_ts": [start + timedelta(minutes=5), start + timedelta(minutes=11)],
+        }
+    )
+
+
 def test_prefight_price_uses_only_trades_safely_before_the_first_bell() -> None:
     fights = pl.DataFrame([_fight("f1", "Brendan Allen", "Chris Duncan")])
     links = link_kalshi(fights, pl.DataFrame([_event("ALLDUN", "Brendan Allen", "Chris Duncan")]))
     ticker_a, ticker_b = links["ticker_a"][0], links["ticker_b"][0]
 
-    # Three five-minute rounds with two breaks: 17 minutes from first bell to last.
-    resolved = CLOSE - timedelta(minutes=45)  # the market stayed open long after the result
-    bell = resolved - timedelta(minutes=17)
+    bell = CLOSE - timedelta(hours=2)
     trades = pl.DataFrame(
         [
             _trade(ticker_a, bell - timedelta(minutes=40), 6000, 300),  # counted
             _trade(ticker_b, bell - timedelta(minutes=30), 3000, 100),  # counted, as 0.70 on A
             _trade(ticker_a, bell - timedelta(hours=3), 2000),  # too early for the window
-            _trade(ticker_a, bell - timedelta(minutes=5), 9500),  # inside the safety margin
+            _trade(ticker_a, bell - timedelta(minutes=2), 9500),  # inside the safety margin
             _trade(ticker_a, bell + timedelta(minutes=10), 8500),  # in-fight
-            _trade(ticker_a, resolved, 8900),  # last trade under 0.90: the fight is decided
-            _trade(ticker_a, resolved + timedelta(minutes=5), 9900),
         ],
         schema=TRADE_SCHEMA,
     )
-    row = prefight_prices(links, fights, trades).row(0, named=True)
-    assert row["resolved_ts"] == resolved
-    # Measured from the close alone the cutoff would fall after the fight had ended;
-    # the tape-based estimate is earlier and wins.
-    assert row["cutoff_ts"] == bell - timedelta(minutes=15)
+    row = prefight_prices(links, _bells("f1", bell), trades).row(0, named=True)
+    assert row["cutoff_ts"] == bell - timedelta(minutes=5)
     assert row["kalshi_prior_trades"] == 2
     assert row["kalshi_prior_a"] == pytest.approx((0.60 * 300 + 0.70 * 100) / 400)
 
@@ -119,6 +123,7 @@ def test_prefight_price_uses_only_trades_safely_before_the_first_bell() -> None:
 def test_fight_without_trades_in_the_window_has_no_prior() -> None:
     fights = pl.DataFrame([_fight("f1", "Brendan Allen", "Chris Duncan")])
     links = link_kalshi(fights, pl.DataFrame([_event("ALLDUN", "Brendan Allen", "Chris Duncan")]))
-    row = prefight_prices(links, fights, pl.DataFrame([], schema=TRADE_SCHEMA)).row(0, named=True)
+    empty = pl.DataFrame([], schema=TRADE_SCHEMA)
+    row = prefight_prices(links, _bells("f1", CLOSE), empty).row(0, named=True)
     assert row["kalshi_prior_a"] is None
     assert row["kalshi_prior_trades"] == 0

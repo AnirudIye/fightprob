@@ -17,13 +17,16 @@ WINNER_SERIES = "KXUFCFIGHT"
 
 
 def attach_kalshi_prior(
-    fights: pl.DataFrame, kalshi_dir: Path, out_dir: Path
+    fights: pl.DataFrame, round_times: pl.DataFrame, kalshi_dir: Path, out_dir: Path
 ) -> tuple[pl.DataFrame, dict[str, object]]:
-    """Add `kalshi_prior_a` to the fights and write the fight-to-market link table."""
+    """Add `kalshi_prior_a` to the fights and write the fight-to-market link table.
+
+    The price is read before each fight's first bell, so `round_times` must cover it.
+    """
     events = pl.read_parquet(kalshi_dir / "events" / f"{WINNER_SERIES}.parquet")
     kalshi_fights = fights_frame(events, load_markets(kalshi_dir, WINNER_SERIES))
     links = link_kalshi(fights, kalshi_fights)
-    prices = prefight_prices(links, fights, load_trades(kalshi_dir, WINNER_SERIES))
+    prices = prefight_prices(links, round_times, load_trades(kalshi_dir, WINNER_SERIES))
     prices.write_parquet(out_dir / "kalshi_fights.parquet")
     with_prior = fights.join(prices.select("fight_id", "kalshi_prior_a"), on="fight_id", how="left")
     return with_prior, {
@@ -33,8 +36,13 @@ def attach_kalshi_prior(
     }
 
 
-def build_live_tables(live_dir: Path, fights: pl.DataFrame, out_dir: Path) -> dict[str, object]:
-    """Write judges' round scores and position-time statistics, oriented to fighter A/B."""
+def build_live_tables(
+    live_dir: Path, fights: pl.DataFrame, out_dir: Path
+) -> tuple[pl.DataFrame, dict[str, object]]:
+    """Write judges' round scores and position-time statistics, oriented to fighter A/B.
+
+    Also returns the wall-clock round times.
+    """
     tables = parse_live(live_dir)
     links = link_to_fights(fights, tables["live_fights"])
     a_score = pl.when(pl.col("a_is_red")).then(pl.col("red_score")).otherwise(pl.col("blue_score"))
@@ -69,7 +77,7 @@ def build_live_tables(live_dir: Path, fights: pl.DataFrame, out_dir: Path) -> di
         (pl.col("method_class") == "decision") & pl.col("modern_format")
     ).select("fight_id")
     scored = judge_rounds.select("fight_id").unique()
-    return {
+    return round_times, {
         "live_fights_crawled": tables["live_fights"].height,
         "live_fights_linked": links.height,
         "fights_with_judge_round_scores": scored.height,
@@ -90,9 +98,16 @@ def build_tables(raw_dir: Path, out_dir: Path, kalshi_dir: Path | None = None) -
     out_dir.mkdir(parents=True, exist_ok=True)
     odds = load_odds(raw_dir / "odds")
     fights = attach_prior(load_fights(raw_dir / "ufcstats"), odds)
+    live_dir = raw_dir / "ufc_live"
+    round_times: pl.DataFrame | None = None
+    live_summary: dict[str, object] = {}
+    if (live_dir / "fights").is_dir():
+        round_times, live_summary = build_live_tables(live_dir, fights, out_dir)
     kalshi_summary: dict[str, object] = {}
     if kalshi_dir is not None and (kalshi_dir / "events" / f"{WINNER_SERIES}.parquet").exists():
-        fights, kalshi_summary = attach_kalshi_prior(fights, kalshi_dir, out_dir)
+        if round_times is None:
+            raise FileNotFoundError(f"{live_dir}: the Kalshi prior needs the live feed's bells")
+        fights, kalshi_summary = attach_kalshi_prior(fights, round_times, kalshi_dir, out_dir)
     else:
         fights = fights.with_columns(kalshi_prior_a=pl.lit(None, dtype=pl.Float64))
     fights = fights.with_columns(prior=pl.coalesce("prior_a", "kalshi_prior_a"))
@@ -101,11 +116,6 @@ def build_tables(raw_dir: Path, out_dir: Path, kalshi_dir: Path | None = None) -
     fights.write_parquet(out_dir / "fights.parquet")
     rounds.write_parquet(out_dir / "rounds.parquet")
     odds.write_parquet(out_dir / "odds.parquet")
-
-    live_dir = raw_dir / "ufc_live"
-    live_summary = (
-        build_live_tables(live_dir, fights, out_dir) if (live_dir / "fights").is_dir() else {}
-    )
 
     decided = fights.filter(pl.col("outcome").is_in(["a", "b"]))
     usable = decided.filter(pl.col("modern_format"))

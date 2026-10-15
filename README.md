@@ -102,8 +102,8 @@ round breaks of 308 test fights, 15 November 2025 to 10 October 2026):
 | Pair | Same pick | Mean gap in probability | More than 5 points apart | More than 10 |
 |---|---|---|---|---|
 | Kalshi and Polymarket | 97.2% | 1.7 points | 3.1% | 0.7% |
-| Model and Kalshi | 82.4% | 11.4 points | 63.7% | 41.7% |
-| Model and Polymarket | 82.8% | 11.5 points | 64.5% | 41.3% |
+| Model and Kalshi | 82.4% | 11.5 points | 63.9% | 41.8% |
+| Model and Polymarket | 82.8% | 11.5 points | 64.5% | 42.0% |
 
 The two venues are the same price for practical purposes: Polymarket minus Kalshi is
 -0.3 points of accuracy (95% interval -1.7 to +1.1) and 0.000 in log-loss (-0.004 to
@@ -117,9 +117,9 @@ fights only): `uv run fightprob eval fight allen duncan`.
 
 | P(Brendan Allen wins) | Model | Kalshi | Polymarket |
 |---|---|---|---|
-| Before the fight | 0.517 | 0.517 | 0.509 |
+| Before the fight | 0.515 | 0.515 | 0.509 |
 | After round 1 | 0.402 | 0.469 | 0.500 |
-| After round 2 | 0.592 | 0.753 | 0.736 |
+| After round 2 | 0.591 | 0.753 | 0.736 |
 | After round 3 | 0.560 | 0.738 | 0.749 |
 | After round 4 | 0.245 | 0.792 | 0.780 |
 

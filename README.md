@@ -199,13 +199,13 @@ statistics. Reproduce with `uv run fightprob eval outlier`.
 
 A wider test of the same question: one $100 paper bet on the model's side at Kalshi at
 every round break where the model and the price differ by at least 5 points, filled
-and settled as above. Over the whole Kalshi era that is 457 bets in 307 fights.
+and settled as above. Over the whole Kalshi era that is 457 bets in 306 fights.
 
 | Fights | Bets | Paid | Profit | Return (95% interval) |
 |---|---|---|---|---|
-| All, May 2025 to October 2026 | 457 | $42,837 | +$688 | +1.6% (-15.2% to +20.3%) |
+| All, May 2025 to October 2026 | 457 | $42,898 | +$454 | +1.1% (-16.0% to +19.0%) |
 | Before April 2026 | 206 | $17,461 | +$4,244 | +24.3% (-6.3% to +56.6%) |
-| From April 2026 | 251 | $25,375 | -$3,556 | -14.0% (-32.3% to +5.2%) |
+| From April 2026 | 251 | $25,437 | -$3,790 | -14.9% (-33.2% to +5.1%) |
 
 The model made money on the earlier fights and lost it on the later ones. 48% of bets
 won, and the ten best made $6,590 between them, every one a fighter bought at 20 cents

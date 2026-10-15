@@ -122,6 +122,19 @@ def test_checkpoints_with_an_impossible_round_length_can_be_dropped() -> None:
     assert kept["next_start_ts"][0] == BELL + timedelta(seconds=50)
 
 
+def test_an_unlogged_next_round_is_taken_to_start_a_minute_after_the_bell() -> None:
+    times = _round_times({"f1": 300, "f2": 300}).filter(pl.col("round") == 1)
+    timed = timed_checkpoints(_scored(), times).sort("fight_id")
+    assert timed["next_start_ts"].to_list() == [BELL + timedelta(seconds=60)] * 2
+    prints = kalshi_prints(
+        KALSHI_LINKS,
+        pl.DataFrame([_kalshi("F1-A", -2, 6000), _kalshi("F1-A", 65, 9900)], schema=KALSHI_SCHEMA),
+    )
+    # Read at +60 s, not +90 s, so the 0.99 print from inside the next round is not seen.
+    priced = attach_prices(timed, prints, [90]).filter(pl.col("fight_id") == "f1")
+    assert priced[venue_column("market", 90)][0] == pytest.approx(0.60)
+
+
 def test_venue_prices_are_attached_side_by_side_with_nulls_where_a_venue_is_quiet() -> None:
     prints = {
         "kalshi": kalshi_prints(

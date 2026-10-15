@@ -18,6 +18,9 @@ KEYS = ["fight_id", "after_round"]
 # than that, which is impossible, so their end-of-round time cannot be trusted.
 MIN_ROUND = timedelta(seconds=295)
 MAX_ROUND = timedelta(seconds=720)
+# The rules allow one minute between rounds. A checkpoint is always followed by a round,
+# so when the feed did not log that round's start, it is taken to be a minute after the bell.
+BREAK = timedelta(seconds=60)
 
 
 def venue_column(venue: str, offset_s: int) -> str:
@@ -35,8 +38,9 @@ def timed_checkpoints(
     """Checkpoints with a logged end-of-round bell: adds `bell_ts` and `next_start_ts`.
 
     The checkpoint after round k is timed by the feed's end-of-round timestamp for
-    round k. With `plausible_rounds`, checkpoints whose round was logged shorter or
-    longer than a real round can be are dropped.
+    round k, and `next_start_ts` is round k + 1's logged start, or `BREAK` after the bell
+    if that is not logged. With `plausible_rounds`, checkpoints whose round was logged
+    shorter or longer than a real round can be are dropped.
     """
     bells = round_times.select(
         "fight_id",
@@ -51,6 +55,7 @@ def timed_checkpoints(
         scored.join(bells, on=KEYS)
         .join(next_starts, on=KEYS, how="left")
         .filter(pl.col("bell_ts").is_not_null())
+        .with_columns(pl.col("next_start_ts").fill_null(pl.col("bell_ts") + BREAK))
     )
     if plausible_rounds:
         timed = timed.filter(pl.col("round_length").is_between(MIN_ROUND, MAX_ROUND))

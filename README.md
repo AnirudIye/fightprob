@@ -351,6 +351,20 @@ points below (+5% to +61%). The earlier fights have almost no fresh prices (six 
 nothing here was chosen on them; it is the distance result again on a second market, and
 the two bets overlap.
 
+### Every fight, replayed
+
+`uv run fightprob eval dashboard` writes one self-contained page,
+`data/dashboard/fights.html`, that replays the model against both venues on every UFC
+fight since May 2025 with a market on either (650 fights). For each fight it draws both
+venues' prices from half an hour before the first bell to the end, the model's
+probability before the fight and at every round break, and the paper bets of the section
+above on both venues. Above the fights it shows the scoreboard, accuracy by round,
+calibration and the running paper profit. It uses the model refitted every six months, as
+anything run live would, so its figures differ a little from the tables above: on the 581
+round breaks priced on both venues, 76.2% for the model against 79.0% for Kalshi and 78.7%
+for Polymarket. The page loads nothing but its fonts; it is git-ignored because it holds
+market prices.
+
 ### Video: a timeline of the fight, checked on thirty fights
 
 The first video step turns a broadcast into a timeline without any hand labelling.
@@ -488,6 +502,7 @@ uv run fightprob eval venues           # the model beside Kalshi and Polymarket
 uv run fightprob eval fight allen duncan   # one fight, round by round
 uv run fightprob eval outlier          # paper trades when one venue is the outlier
 uv run fightprob eval patterns         # where bets on the model paid, tested on later fights
+uv run fightprob eval dashboard        # the model beside both venues on every fight, as one HTML page
 uv run fightprob eval strategies       # paper trading rules on both venues' tapes, chosen early, scored late
 uv run fightprob eval distance         # the model against Kalshi's goes-the-distance market
 uv run fightprob eval rounds           # the model against Kalshi's round-of-finish market

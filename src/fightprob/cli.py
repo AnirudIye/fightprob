@@ -333,6 +333,51 @@ def _video_identity(args: argparse.Namespace) -> int:
     return 0
 
 
+def _derived_folders(derived: Path, videos: Sequence[Path]) -> list[Path]:
+    if videos:
+        return [derived / video.stem for video in videos]
+    return sorted(folder for folder in derived.iterdir() if (folder / "poses.npz").exists())
+
+
+def _video_second(args: argparse.Namespace) -> int:
+    """The second pass: the camera's motion at every stored look, and the tangled looks
+    (one box in the clinch or on the ground) looked at again with a one-stage pose model."""
+    import time
+
+    from fightprob.video.camera import track
+    from fightprob.video.poses import Poses
+    from fightprob.video.tangle import Separator, load_rtmo, tangled_looks
+
+    find = None
+    for folder in _derived_folders(args.derived, args.videos):
+        video = args.dir / f"{folder.name}.mp4"
+        if not (video.exists() and (folder / "poses.npz").exists()):
+            print(f"{folder.name}: left out (no video or no stored poses)", flush=True)
+            continue
+        done = (folder / "camera.npz").exists() and (folder / "tangles.npz").exists()
+        if done and not args.refresh:
+            print(f"{folder.name}: kept", flush=True)
+            continue
+        poses = Poses.load(folder / "poses.npz")
+        notes = json.loads((folder / "clock.json").read_text())
+        looks = tangled_looks(poses)
+        find = find or load_rtmo(args.models)
+        separator = Separator(find, looks)
+        started = time.perf_counter()
+        motion = track(video, poses, notes.get("bar_top"), on_look=separator)
+        motion.save(folder / "camera.npz")
+        separator.tangles.save(folder / "tangles.npz")
+        people = (~np.isnan(separator.tangles.boxes[:, :, 0])).sum(axis=1)
+        two = float((people >= 2).mean()) if len(people) else float("nan")
+        print(
+            f"{folder.name}: camera known on {motion.known.mean():.0%} of "
+            f"{len(poses.video_s):,} looks; {len(looks):,} tangled looks, two or more people "
+            f"on {two:.0%}; {time.perf_counter() - started:.0f} s",
+            flush=True,
+        )
+    return 0
+
+
 def _video_timeline(args: argparse.Namespace) -> int:
     """Rounds from the fight clock and seconds in each position, beside the official split."""
     from fightprob.video import clock, position
@@ -1320,6 +1365,16 @@ def main(argv: list[str] | None = None) -> int:
     batch.add_argument("--stride", type=int, default=3, help="use every Nth frame")
     batch.add_argument("--refresh", action="store_true", help="redo the stored poses")
     batch.set_defaults(func=_video_batch)
+
+    second = video_commands.add_parser(
+        "second", help="second pass: camera motion, and tangled fighters told apart"
+    )
+    second.add_argument("videos", type=Path, nargs="*", help="default: every fight with poses")
+    second.add_argument("--dir", type=Path, default=Path("data/video"))
+    second.add_argument("--derived", type=Path, default=Path("data/video/derived"))
+    second.add_argument("--models", type=Path, default=DEFAULT_MODELS_DIR)
+    second.add_argument("--refresh", action="store_true", help="redo fights already done")
+    second.set_defaults(func=_video_second)
 
     positions = video_commands.add_parser(
         "positions", help="seconds in each position from stored poses, against UFC's own"

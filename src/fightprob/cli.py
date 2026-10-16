@@ -378,6 +378,157 @@ def _video_second(args: argparse.Namespace) -> int:
     return 0
 
 
+def _video_moves(args: argparse.Namespace) -> int:
+    """What the second pass says, against what the record says: forward movement before
+    logged takedowns, the tangled fighters named, and who was on top on the ground."""
+    from fightprob.video import clock
+    from fightprob.video.camera import CameraMotion
+    from fightprob.video.identity import identify
+    from fightprob.video.movement import around, by_round, steps
+    from fightprob.video.poses import Poses
+    from fightprob.video.position import GROUND, frame_states
+    from fightprob.video.tangle import Tangles, corners, name, on_top
+
+    parts = (
+        dict(pl.read_csv(args.split).select("video_id", "part").iter_rows())
+        if args.split.exists()
+        else {}
+    )
+    actions = pl.read_parquet(args.processed / "actions.parquet")
+    official = pl.read_parquet(args.processed / "position_rounds.parquet")
+    live = pl.read_parquet(args.processed / "live_fights.parquet")
+    rows, rounds, shots = [], [], []
+    for folder in _derived_folders(args.derived, []):
+        if not ((folder / "camera.npz").exists() and (folder / "tangles.npz").exists()):
+            continue
+        if args.part != "all" and parts.get(folder.name) != args.part:
+            continue
+        notes = json.loads((folder / "clock.json").read_text())
+        fight_id = notes.get("fight_id")
+        spans = clock.load_rounds(folder / "clock.json")
+        poses = Poses.load(folder / "poses.npz")
+        camera = CameraMotion.load(folder / "camera.npz")
+        tangles = Tangles.load(folder / "tangles.npz")
+        who = identify(poses)
+        moved, on_screen = steps(poses, who, camera), steps(poses, who, None)
+
+        # Forward movement in the seconds before each logged takedown attempt.
+        shot = actions.filter(
+            (pl.col("fight_id") == fight_id)
+            & pl.col("type").is_in(["takedown_attempt", "takedown"])
+            & pl.col("corner").is_not_null()
+            & pl.col("elapsed_s").is_not_null()
+        )
+        moments, shooters = [], []
+        for row in shot.iter_rows(named=True):
+            moment = clock.video_time(spans, row["round"], row["elapsed_s"])
+            if moment is not None:
+                moments.append(moment)
+                shooters.append(0 if row["corner"] == "red" else 1)
+        for kind, measured in (("camera out", moved), ("on screen", on_screen)):
+            windows = around(poses, measured, moments)
+            for shooter, (red, blue) in zip(shooters, windows, strict=True):
+                if not np.isnan(red + blue):
+                    ahead = (red - blue) if shooter == 0 else (blue - red)
+                    shots.append({"fight": folder.name, "kind": kind, "ahead": ahead})
+
+        # The tangled looks: who is who, and who is on top.
+        look = corners(poses, who)
+        named = name(tangles, look, by=args.naming) if look is not None else None
+        ground = frame_states(poses)[tangles.look] == GROUND
+        top = (
+            on_top(tangles, named, ground, poses.height)
+            if named is not None
+            else np.full(len(tangles.look), np.nan)
+        )
+        tangled_round = poses.round[tangles.look]
+        a_is_red = live.filter(pl.col("fight_id") == fight_id)["a_is_red"]
+        red_side = ("a" if a_is_red[0] else "b") if len(a_is_red) else None
+        for number in np.unique(poses.round):
+            inside = tangled_round == number
+            control = official.filter(
+                (pl.col("fight_id") == fight_id) & (pl.col("round") == number)
+            )
+            red_control = control.filter(pl.col("side") == red_side)["ground_control_s"].sum()
+            blue_control = control.filter(pl.col("side") != red_side)["ground_control_s"].sum()
+            forward = by_round(poses, moved).filter(pl.col("round") == number)
+            rounds.append(
+                {
+                    "fight": folder.name,
+                    "part": parts.get(folder.name, ""),
+                    "round": int(number),
+                    "red_top_s": 0.1 * float((top[inside] == 1).sum()),
+                    "blue_top_s": 0.1 * float((top[inside] == 0).sum()),
+                    "red_control_s": float(red_control),
+                    "blue_control_s": float(blue_control),
+                    "red_forward": forward.filter(pl.col("corner") == "red")["forward_per_min"][0],
+                    "blue_forward": forward.filter(pl.col("corner") == "blue")["forward_per_min"][
+                        0
+                    ],
+                }
+            )
+        both = (named.red >= 0) & (named.blue >= 0) if named is not None else np.zeros(0, bool)
+        rows.append(
+            {
+                "fight": folder.name,
+                "part": parts.get(folder.name, ""),
+                "camera_known": float(camera.known.mean()),
+                "tangled": len(tangles.look),
+                "both_named": float(both.mean()) if len(both) else float("nan"),
+                "cues_agree": float(np.nanmean(named.cues_agree))
+                if named is not None and (~np.isnan(named.cues_agree)).any()
+                else float("nan"),
+                "takedowns": len(moments),
+            }
+        )
+    if not rows:
+        print(f"no fight under {args.derived} has the second pass; run `video second` first")
+        return 1
+    table, per_round, ahead = pl.DataFrame(rows), pl.DataFrame(rounds), pl.DataFrame(shots)
+    with pl.Config(tbl_rows=-1, tbl_cols=12, tbl_width_chars=200, tbl_hide_dataframe_shape=True):
+        print(table.with_columns(pl.col("camera_known", "both_named", "cues_agree").round(3)))
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        per_round.write_csv(args.out)
+        print(f"per-round figures saved to {args.out}")
+    for part, chosen in table.group_by("part", maintain_order=True):
+        label = part[0] or "every fight"
+        names = chosen["fight"]
+        print(f"\n{label}: {chosen.height} fights")
+        tangled = chosen["tangled"].to_numpy()
+        named_share = float(
+            np.sum(chosen["both_named"].to_numpy() * tangled) / max(tangled.sum(), 1)
+        )
+        cues = float(np.nanmean(chosen["cues_agree"].to_numpy()))
+        print(
+            f"  tangled looks with both fighters named (by {args.naming}): {named_share:.1%}; "
+            f"tape and shorts agree on {cues:.1%} where both speak (fight average)"
+        )
+        for kind in ("camera out", "on screen"):
+            picked = ahead.filter(pl.col("fight").is_in(names.implode()) & (pl.col("kind") == kind))
+            if picked.height:
+                lead = picked["ahead"].to_numpy()
+                print(
+                    f"  before {picked.height} logged takedown attempts ({kind}): the shooter "
+                    f"came forward more than the other in {np.mean(lead > 0):.0%}, "
+                    f"by {np.median(lead):+.2f} box heights (median)"
+                )
+        ground = per_round.filter(
+            pl.col("fight").is_in(names.implode())
+            & (pl.col("red_control_s") + pl.col("blue_control_s") >= args.min_control)
+            & (pl.col("red_top_s") + pl.col("blue_top_s") > 0)
+        )
+        if ground.height:
+            video_red = ground["red_top_s"].to_numpy() > ground["blue_top_s"].to_numpy()
+            record_red = ground["red_control_s"].to_numpy() > ground["blue_control_s"].to_numpy()
+            print(
+                f"  {ground.height} rounds with at least {args.min_control:.0f} s of official "
+                f"ground control and a top read on video: the video's top fighter is the "
+                f"official controller in {np.mean(video_red == record_red):.0%}"
+            )
+    return 0
+
+
 def _video_timeline(args: argparse.Namespace) -> int:
     """Rounds from the fight clock and seconds in each position, beside the official split."""
     from fightprob.video import clock, position
@@ -1375,6 +1526,22 @@ def main(argv: list[str] | None = None) -> int:
     second.add_argument("--models", type=Path, default=DEFAULT_MODELS_DIR)
     second.add_argument("--refresh", action="store_true", help="redo fights already done")
     second.set_defaults(func=_video_second)
+
+    moves = video_commands.add_parser(
+        "moves", help="forward movement and who is on top, against the record"
+    )
+    moves.add_argument("--derived", type=Path, default=Path("data/video/derived"))
+    moves.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED_DIR)
+    moves.add_argument("--split", type=Path, default=Path("corpus/position_split.csv"))
+    moves.add_argument("--min-control", type=float, default=20.0, help="seconds of ground control")
+    moves.add_argument(
+        "--part", choices=("all", "choose", "score"), default="all", help="fights of --split"
+    )
+    moves.add_argument(
+        "--naming", choices=("shorts", "tape", "both"), default="tape", help="tangled fighters"
+    )
+    moves.add_argument("--out", type=Path, default=Path("data/video/moves.csv"))
+    moves.set_defaults(func=_video_moves)
 
     positions = video_commands.add_parser(
         "positions", help="seconds in each position from stored poses, against UFC's own"

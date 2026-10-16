@@ -1,20 +1,30 @@
 import dataclasses
+import itertools
+import json
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 
+from fightprob.cli import main
+from fightprob.edge.cli import save_snapshot
 from fightprob.edge.domain import Decision, OrderStatus, Side
+from fightprob.edge.experiment import load_dataset
 from fightprob.edge.ingest import normalise
 from fightprob.edge.simulate import simulate
 from fightprob.edge.venues import (
     KALSHI,
     POLYMARKET,
+    MappedFight,
+    SnapshotRun,
     fees_for,
     kalshi_open_fights,
     map_fights,
     poll_books,
+    record_books,
     venue_config,
 )
 from fightprob.markets.books import Level, kalshi_buy_ladder, polymarket_buy_ladders
@@ -61,7 +71,13 @@ GAMMA_EVENT: Json = {
 }
 
 
-def _clients() -> tuple[KalshiPublic, PolymarketPublic]:
+def _clients(
+    book_answers: list[int | BaseException] | None = None,
+) -> tuple[KalshiPublic, PolymarketPublic]:
+    """Fake venues. `book_answers` scripts the Polymarket book's replies, one per poll:
+    a status code, or an exception to raise; after them every reply is the book."""
+    answers = iter(book_answers or [])
+
     def market(suffix: str, name: str) -> Json:
         return {"ticker": f"{EVENT}-{suffix}", "yes_sub_title": name, "status": "active"}
 
@@ -87,6 +103,11 @@ def _clients() -> tuple[KalshiPublic, PolymarketPublic]:
             return httpx.Response(200, json=[GAMMA_EVENT, {"slug": "futures", "markets": []}])
         if request.url.host == "clob.polymarket.com":
             assert request.url.params["token_id"] == "111"
+            answer = next(answers, 200)
+            if isinstance(answer, BaseException):
+                raise answer
+            if answer != 200:  # what a settled market's book returns
+                return httpx.Response(answer, json={"error": "No orderbook exists"})
             return httpx.Response(200, json=DUNCAN_TOKEN_BOOK)
         return httpx.Response(404)
 
@@ -223,3 +244,88 @@ def test_fighters_sharing_a_family_name_are_oriented_by_both_names() -> None:
     twins = dataclasses.replace(poly, fighter_a="Silva", fighter_b="Silva")
     mapped, left_out = map_fights([silvas], [twins])
     assert mapped == [] and "which fighter" in left_out[0]["reason"]
+
+
+def _record(
+    folder: Path, book_answers: list[int | BaseException], polls: int
+) -> tuple[SnapshotRun, list[MappedFight], list[float]]:
+    kalshi, polymarket = _clients(book_answers)
+    fights, _ = map_fights(kalshi_open_fights(kalshi), polymarket.fights(closed=False))
+    ticks = (NOW + timedelta(seconds=second) for second in itertools.count())
+    sleeps: list[float] = []
+    folder.mkdir(parents=True)
+    run = record_books(
+        kalshi, polymarket, fights, folder / "raw.jsonl", polls=polls, interval_s=5.0,
+        clock=lambda: next(ticks), sleep=sleeps.append, log=lambda _: None,
+    )  # fmt: skip
+    return run, fights, sleeps
+
+
+def test_a_fight_whose_book_goes_away_is_skipped_then_dropped(tmp_path: Path) -> None:
+    folder = tmp_path / "datasets" / "venues-20261017T220000Z"
+    # Read, gone, back again, then gone for good (as when the market settles).
+    run, fights, sleeps = _record(folder, [200, 404, 200, 404, 404, 404], polls=10)
+    assert (run.polls, run.records, run.skipped) == (6, 4, 4)
+    assert run.dropped == [fights[0].instrument_id]
+    assert (run.stopped, run.error) == ("no fight left to poll", None)
+    assert sleeps == [5.0] * 5
+    lines = [json.loads(line) for line in (folder / "raw.jsonl").read_text().splitlines()]
+    assert [(r["venue"], r["sequence_no"]) for r in lines] == [
+        (KALSHI, 0), (POLYMARKET, 0), (KALSHI, 2), (POLYMARKET, 2),
+    ]  # fmt: skip
+
+    dataset = save_snapshot(folder, started=NOW, run=run, fights=fights, left_out=[],
+                            interval_s=5.0)  # fmt: skip
+    assert dataset is not None and dataset.row_count == 4
+    saved = load_dataset(folder)  # the checksum still matches
+    assert saved.row_count == 4
+    assert saved.provenance["dropped"] == run.dropped
+    assert saved.provenance["skipped_fight_polls"] == 4
+    replay = ["edge", "run", "--dataset", str(folder), "--root", str(tmp_path)]
+    assert main(replay) == 0
+
+
+@pytest.mark.parametrize(
+    ("ending", "stopped", "error"),
+    [
+        (RuntimeError("disk full"), "an unexpected error", "RuntimeError: disk full"),
+        (KeyboardInterrupt(), "stopped by hand", None),
+    ],
+)
+def test_a_run_that_ends_badly_keeps_what_it_read(
+    tmp_path: Path, ending: BaseException, stopped: str, error: str | None
+) -> None:
+    folder = tmp_path / "venues-20261017T220000Z"
+    run, fights, _ = _record(folder, [200, 200, ending], polls=50)
+    assert (run.polls, run.records, run.stopped, run.error) == (2, 4, stopped, error)
+    raw = folder / "raw.jsonl"
+    assert len(raw.read_text().splitlines()) == 4  # on disk before anything is built
+    with raw.open("a") as handle:
+        handle.write('{"venue": "KAL')  # a line cut short by the crash
+    dataset = save_snapshot(folder, started=NOW, run=run, fights=fights, left_out=[],
+                            interval_s=5.0)  # fmt: skip
+    assert dataset is not None and dataset.row_count == 4
+    assert load_dataset(folder).provenance["stopped"] == stopped
+
+
+def test_nothing_recorded_saves_nothing(tmp_path: Path) -> None:
+    folder = tmp_path / "venues-20261017T220000Z"
+    run, fights, _ = _record(folder, [404, 404, 404], polls=5)
+    assert (run.polls, run.records, run.stopped) == (3, 0, "no fight left to poll")
+    assert save_snapshot(folder, started=NOW, run=run, fights=fights, left_out=[],
+                         interval_s=5.0) is None  # fmt: skip
+    assert not (folder / "manifest.json").exists()
+
+
+def test_snapshot_command_saves_the_run_then_reports_the_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    kalshi, polymarket = _clients([200, RuntimeError("disk full")])
+    monkeypatch.setattr("fightprob.edge.cli.KalshiPublic", lambda: kalshi)
+    monkeypatch.setattr("fightprob.edge.cli.PolymarketPublic", lambda: polymarket)
+    code = main(["edge", "snapshot", "--polls", "5", "--interval", "0", "--root", str(tmp_path)])
+    assert code == 1  # an error ended it, but only after the poll before was saved
+    (folder,) = (tmp_path / "datasets").iterdir()
+    assert load_dataset(folder).row_count == 2
+    out = capsys.readouterr().out
+    assert "2 quotes saved" in out and "RuntimeError: disk full" in out

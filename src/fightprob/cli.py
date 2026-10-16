@@ -1506,6 +1506,138 @@ def _eval_rounds(args: argparse.Namespace) -> int:
     return 0
 
 
+def _eval_method(args: argparse.Namespace) -> int:
+    """The model's chance of each way a fight ends, against Kalshi's method-of-victory market."""
+    from fightprob.eval import distance as dist
+    from fightprob.eval import method as mv
+    from fightprob.eval import strategies as st
+    from fightprob.eval.market import timed_checkpoints
+    from fightprob.markets.inplay import price_from_prints
+
+    markets = load_markets(args.kalshi, mv.SERIES)
+    links = mv.link_markets(markets, pl.read_parquet(args.processed / "kalshi_fights.parquet"))
+    if links.height == 0:
+        print(
+            "no method-of-victory market links to a fight; run `kalshi backfill --series KXUFCMOV`"
+        )
+        return 1
+    keyed = mv.by_ticker(links)
+    trades = load_trades(args.kalshi, mv.SERIES)
+    prints, offers = dist.prints(trades, keyed), dist.asks(trades, keyed)
+    round_times = pl.read_parquet(args.processed / "round_times.parquet")
+    _, holdout, _, _, _ = _score_holdout(
+        args.processed, args.holdout, args.stack_start, refit_months=args.refit_months
+    )
+    timed = timed_checkpoints(mv.leg_chances(holdout), round_times, plausible_rounds=True).filter(
+        pl.col("after_round") < pl.col("scheduled_rounds")
+    )
+    legs = timed.select(
+        "fight_id", "event_date", "after_round", "decision_a", "decision_b", "finish_a",
+        "finish_b", ts=(pl.col("bell_ts") + timedelta(seconds=args.offset)).dt.truncate("1s"),
+    ).join(links, on="fight_id").join(mv.settlements(markets), on="ticker")  # fmt: skip
+    moments = legs.select("after_round", "ts", fight_id="ticker")
+
+    def priced(staleness: float, name: str) -> pl.DataFrame:
+        return price_from_prints(
+            prints,
+            moments,
+            window=timedelta(seconds=15),
+            max_staleness=timedelta(seconds=staleness),
+        ).select("after_round", ticker="fight_id", **{name: "p_market"})
+
+    legs = mv.leg_model(
+        legs.join(priced(args.fresh, "p_market"), on=["ticker", "after_round"], how="left").join(
+            priced(args.share_staleness, "p_share"), on=["ticker", "after_round"], how="left"
+        )
+    )
+    quoted = legs.drop_nulls("p_market")
+    print(
+        f"{links.height} outcomes of {links['fight_id'].n_unique()} fights linked; "
+        f"{quoted.height} outcome-checkpoints of {quoted['fight_id'].n_unique()} fights with a "
+        f"price traded in the {args.fresh:g} s before {args.offset} s after the bell"
+    )
+    print("how often each outcome happened, by the market's price (model's mean):")
+    for (kind,), frame in sorted(quoted.partition_by("method", as_dict=True).items()):
+        table = (
+            frame.with_columns(bucket=(pl.col("p_market") / 0.2).floor() * 0.2)
+            .group_by("bucket")
+            .agg(
+                n=pl.len(),
+                market=pl.col("p_market").mean(),
+                went=pl.col("won").cast(pl.Float64).mean(),
+                model=pl.col("p_model").mean(),
+            )
+            .sort("bucket")
+        )
+        cells = "  ".join(
+            f"{r['market']:.2f}->{r['went']:.2f}"
+            + ("" if r["model"] is None else f" ({r['model']:.2f})")
+            + f" n={r['n']}"
+            for r in table.iter_rows(named=True)
+        )
+        print(f"  {kind:10} {cells}")
+
+    span = round_times.group_by("fight_id").agg(
+        bell_ts=pl.col("start_ts").min(),
+        end_ts=pl.max_horizontal("start_ts", "end_ts").max() + timedelta(minutes=10),
+    )
+    windows = (
+        legs.select("ticker", "fight_id", "event_date", a_won="won").unique("ticker")
+        .join(span, on="fight_id").drop_nulls(["bell_ts", "end_ts"])
+        .drop("fight_id").rename({"ticker": "fight_id"})
+    )  # fmt: skip
+    settled = windows.select("fight_id", "event_date", "a_won")
+    grid = st.seconds_grid(prints.join(windows, on="fight_id", how="semi"), windows)
+    fight_of = pl.col("fight_id").replace_strict(
+        dict(links.select("ticker", "fight_id").iter_rows())
+    )
+    decisions = quoted.filter(pl.col("method") == "decision")
+    finishes = quoted.filter(pl.col("method").is_in(mv.FINISHES))
+    rules = [("decision, yes", "a", decisions, pl.col("p_model") - pl.col("p_market"))]
+    rules.append(("finish, no", "b", finishes, pl.col("p_market") - pl.col("p_model")))
+    parts = (
+        ("earlier", pl.col("event_date") < args.split),
+        ("later", pl.col("event_date") >= args.split),
+    )
+    rows = []
+    for name, side, frame, edge in rules:
+        for gap in (None, 0.0, 0.05, 0.10, 0.20):
+            chosen = frame if gap is None else frame.filter(edge >= gap)
+            found = [
+                {"fight_id": r["ticker"], "ts": r["ts"], "venue": "kalshi", "side": side,
+                 "seen": r["p_market"] if side == "a" else 1 - r["p_market"]}
+                for r in chosen.iter_rows(named=True)
+            ]  # fmt: skip
+            placed = st.execute(found, {"kalshi": offers}, {"kalshi": grid}, windows)
+            capped = dist.capped_takes(found, offers, settled, cap=args.cap)
+            rule = f"{name}, " + ("every one" if gap is None else f"model {gap:.2f} better")
+            for stake, taken in (
+                ("$100 within 20 s", placed),
+                (f"up to ${args.cap:,.0f} within 5 min", capped),
+            ):
+                taken = taken.with_columns(fight_id=fight_of) if taken.height else taken
+                for part, when in parts:
+                    result = st.summary(taken.filter(when) if taken.height else taken)
+                    rows.append({"rule": rule, "stake": stake, "part": part, **result})
+    table = pl.DataFrame(rows, infer_schema_length=None)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    table.write_csv(args.out)
+
+    def pct(value: Any) -> str:
+        return "    -" if value is None else f"{100 * value:+5.1f}"
+
+    print("buying an outcome (yes) or against it (no), taker fees, held to settlement; "
+          "return [95%, by fight]:")  # fmt: skip
+    for row in table.iter_rows(named=True):
+        print(
+            f"  {row['rule']:32} {row['stake']:26} {row['part']:7} {row['bets']:4d} bets "
+            f"paid ${row['cost']:>8,.0f} profit ${row['pnl']:>+8,.0f} "
+            f"{pct(row['return'])}% [{pct(row['low'])},{pct(row['high'])}]"
+        )
+    print(f"saved to {args.out}")
+    return 0
+
+
 def _eval_patterns(args: argparse.Namespace) -> int:
     """Where betting the model against a venue paid, and whether it held on later fights."""
     _, holdout, _, _, _ = _score_holdout(
@@ -1890,6 +2022,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     rounds_eval.add_argument("--cap", type=float, default=500.0, help="dollars per signal")
     rounds_eval.set_defaults(func=_eval_rounds)
+
+    method_eval = eval_commands.add_parser(
+        "method", help="the model against Kalshi's method-of-victory market"
+    )
+    venue_arguments(method_eval)
+    method_eval.set_defaults(refit_months=6)
+    method_eval.add_argument("--offset", type=int, default=30, help="seconds after the bell")
+    method_eval.add_argument("--fresh", type=float, default=30.0, help="newest trade at most, s")
+    method_eval.add_argument(
+        "--share-staleness", type=float, default=600.0,
+        help="oldest price used to split a finish between KO and submission, s",
+    )  # fmt: skip
+    method_eval.add_argument(
+        "--split", type=date.fromisoformat, default=date(2026, 4, 1), help="first later fight"
+    )
+    method_eval.add_argument("--cap", type=float, default=500.0, help="dollars per signal")
+    method_eval.add_argument("--out", type=Path, default=Path("data/strategies/method.csv"))
+    method_eval.set_defaults(func=_eval_method)
 
     dashboard_eval = eval_commands.add_parser(
         "dashboard", help="the model beside both venues on past fights, as an HTML page"

@@ -241,27 +241,43 @@ def _record(
     }
 
 
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def poll_fight(
+    kalshi: KalshiPublic,
+    polymarket: PolymarketPublic,
+    fight: MappedFight,
+    poll: int,
+    clock: Callable[[], datetime] = _utc_now,
+) -> list[Json]:
+    """Both venues' records for one fight, timed when each book was received. Raises if
+    either book cannot be read, so a fight is never half-recorded."""
+    book_a = kalshi.orderbook(fight.kalshi.ticker_a)
+    book_b = kalshi.orderbook(fight.kalshi.ticker_b)
+    on_kalshi = _record(
+        fight, KALSHI, poll, clock(), None,
+        kalshi_buy_ladder(book_a, book_b), kalshi_buy_ladder(book_b, book_a),
+    )  # fmt: skip
+    book = polymarket.book(fight.polymarket.token_a)
+    first, second = polymarket_buy_ladders(book)
+    buy_a, buy_b = (first, second) if fight.polymarket_a_is_first else (second, first)
+    stamp = str(book.get("timestamp") or "")
+    source_at = datetime.fromtimestamp(int(stamp) / 1000, UTC) if stamp.isdigit() else None
+    return [on_kalshi, _record(fight, POLYMARKET, poll, clock(), source_at, buy_a, buy_b)]
+
+
 def poll_books(
     kalshi: KalshiPublic,
     polymarket: PolymarketPublic,
     fights: list[MappedFight],
     poll: int,
-    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    clock: Callable[[], datetime] = _utc_now,
 ) -> Iterator[Json]:
     """One raw quote record per venue per fight, timed when each book was received."""
     for fight in fights:
-        book_a = kalshi.orderbook(fight.kalshi.ticker_a)
-        book_b = kalshi.orderbook(fight.kalshi.ticker_b)
-        yield _record(
-            fight, KALSHI, poll, clock(), None,
-            kalshi_buy_ladder(book_a, book_b), kalshi_buy_ladder(book_b, book_a),
-        )  # fmt: skip
-        book = polymarket.book(fight.polymarket.token_a)
-        first, second = polymarket_buy_ladders(book)
-        buy_a, buy_b = (first, second) if fight.polymarket_a_is_first else (second, first)
-        stamp = str(book.get("timestamp") or "")
-        source_at = datetime.fromtimestamp(int(stamp) / 1000, UTC) if stamp.isdigit() else None
-        yield _record(fight, POLYMARKET, poll, clock(), source_at, buy_a, buy_b)
+        yield from poll_fight(kalshi, polymarket, fight, poll, clock)
 
 
 def fees_for(fights: list[MappedFight]) -> dict[str, FeeSchedule]:

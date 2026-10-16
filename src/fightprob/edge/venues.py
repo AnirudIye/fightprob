@@ -15,11 +15,16 @@ in if both venues settle the fight the same way.
 
 from __future__ import annotations
 
+import json
+import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
+
+import httpx
 
 from fightprob.data.names import char_dice
 from fightprob.edge.domain import ExperimentConfig, FeeKind, FeeSchedule, FillPolicy
@@ -278,6 +283,79 @@ def poll_books(
     """One raw quote record per venue per fight, timed when each book was received."""
     for fight in fights:
         yield from poll_fight(kalshi, polymarket, fight, poll, clock)
+
+
+# What a venue can answer with when a book is gone or the network is down: an HTTP error
+# after the client's own retries, or a body that is not JSON.
+BOOK_ERRORS = (httpx.HTTPError, ValueError)
+MAX_FIGHT_FAILURES = 3  # unreadable polls in a row before a fight is given up on
+
+
+@dataclass
+class SnapshotRun:
+    polls: int = 0  # complete polls
+    records: int = 0
+    skipped: int = 0  # fight-polls left out because a book could not be read
+    dropped: list[str] = field(default_factory=list)  # fights given up on
+    stopped: str = ""
+    error: str | None = None  # an unexpected error that ended the run
+
+
+def record_books(
+    kalshi: KalshiPublic,
+    polymarket: PolymarketPublic,
+    fights: list[MappedFight],
+    out: Path,
+    *,
+    polls: int,
+    interval_s: float,
+    clock: Callable[[], datetime] = _utc_now,
+    sleep: Callable[[float], None] = time.sleep,
+    log: Callable[[str], None] = print,
+) -> SnapshotRun:
+    """Poll the books `polls` times, appending every record to `out` (JSONL) as soon as
+    it is read, so a run that ends badly keeps everything before.
+
+    A fight whose book cannot be read is skipped for that poll and dropped after
+    `MAX_FIGHT_FAILURES` in a row (a settled market's book goes away). The run ends after
+    `polls` polls, when no fight is left, on Ctrl-C, or on any other error, which is kept
+    in `error` rather than raised.
+    """
+    run = SnapshotRun()
+    active, failures = list(fights), dict.fromkeys((f.instrument_id for f in fights), 0)
+    with out.open("a", encoding="utf-8") as handle:
+        try:
+            for poll in range(polls):
+                if poll:
+                    sleep(interval_s)
+                for fight in list(active):
+                    name = fight.instrument_id
+                    try:
+                        records = poll_fight(kalshi, polymarket, fight, poll, clock)
+                    except BOOK_ERRORS as error:
+                        run.skipped += 1
+                        failures[name] += 1
+                        log(f"poll {poll}: {name}: {type(error).__name__}: {error}")
+                        if failures[name] >= MAX_FIGHT_FAILURES:
+                            active.remove(fight)
+                            run.dropped.append(name)
+                            log(f"{name}: dropped after {MAX_FIGHT_FAILURES} failed polls in a row")
+                        continue
+                    failures[name] = 0
+                    handle.writelines(json.dumps(record) + "\n" for record in records)
+                    handle.flush()
+                    run.records += len(records)
+                run.polls += 1
+                if not active:
+                    run.stopped = "no fight left to poll"
+                    break
+            else:
+                run.stopped = f"{polls} polls done"
+        except KeyboardInterrupt:
+            run.stopped = "stopped by hand"
+        except Exception as error:  # keep what was recorded; the caller reports it
+            run.stopped, run.error = "an unexpected error", f"{type(error).__name__}: {error}"
+    return run
 
 
 def fees_for(fights: list[MappedFight]) -> dict[str, FeeSchedule]:

@@ -492,6 +492,8 @@ uv run pytest
 ```bash
 uv run fightprob data fetch            # pinned statistics, scorecard and odds files
 uv run fightprob data crawl-live       # per-round judges' scores (resumable)
+uv run fightprob feed watch            # live, during a card: when each feed entry is posted (owner's call, see --help)
+uv run fightprob feed report           # each entry's posting delay; Kalshi's price around knockdowns
 uv run fightprob kalshi backfill       # public trade tape for UFC winner markets
 uv run fightprob kalshi backfill --series KXUFCDISTANCE   # and for the distance markets
 uv run fightprob kalshi backfill --series KXUFCROUNDS     # and for the round-of-finish markets

@@ -330,6 +330,31 @@ named fighter is which. In nine of them they agree with the labels; in the tenth
 fighters led with the right foot all night, which says nothing either way. None of the
 nine is among the five checked by eye. The same command reports this check.
 
+**A second pass: the camera, and fighters tangled together.** `uv run fightprob video second`
+goes through each video again and stores two more things, still as numbers only. First, how
+the camera moved between looks: corners on the background (people and the broadcast bar left
+out) are followed from one look to the next and fitted with a shift, zoom and turn, which is
+known at 95% of the 235,091 looks. A fighter's own movement is then what is left once the
+camera's is taken away. Second, the looks where the first pass saw one box for both fighters
+in the clinch or on the ground (71,970 of them) are looked at again with a one-stage pose
+model that finds people without boxing them first (RTMO, pinned like the other weights); it
+finds two or more people on 83% of them. Each is named by the glove tape, which was chosen
+over the shorts on the fifteen choosing fights (the top fighter it gave matched UFC's in 89%
+of rounds, against 74%). On the ground, the named fighter whose hips are higher is on top.
+`uv run fightprob video moves` checks both against the record:
+
+| Check | Choosing half | Fifteen fights kept apart |
+|---|---|---|
+| Rounds with 20 s or more of UFC ground control: the video's top fighter is UFC's controller | 24 of 27 (95%: 72% to 96%) | 10 of 11 (62% to 98%) |
+| The 4 s before a logged takedown attempt: the shooter came forward more than the other | 53 of 71 (63% to 83%) | 30 of 48 (48% to 75%) |
+| The same, with the camera's movement left in | 52% | 48% |
+
+Who is on top holds up on fights that played no part in the choice. Forward movement points
+the right way on both halves and only measures anything once the camera is taken out, but on
+the kept-apart half alone its interval still reaches a coin flip. Naming inside a tangle is
+noisy look by look (the tape and the shorts agree on 64% and 71% of the looks where both can
+be read); the per-round majority is what holds up.
+
 ## Setup
 
 ```bash
@@ -361,6 +386,8 @@ uv run fightprob video timeline FILE   # rounds from the fight clock; seconds in
 uv run fightprob video batch           # the clock and poses of every video in data/video
 uv run fightprob video positions --choose  # thresholds chosen on some fights, scored on others
 uv run fightprob video identity        # which fighter is which, by shorts and by glove tape
+uv run fightprob video second          # second pass: camera motion, tangled fighters told apart
+uv run fightprob video moves           # forward movement and who is on top, against the record
 ```
 
 ## Data

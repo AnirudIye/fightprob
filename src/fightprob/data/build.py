@@ -7,7 +7,7 @@ from pathlib import Path
 import polars as pl
 
 from fightprob.data.odds import attach_prior, load_odds
-from fightprob.data.ufc_live import link_to_fights, parse_live, parse_round_times
+from fightprob.data.ufc_live import link_to_fights, parse_actions, parse_live, parse_round_times
 from fightprob.data.ufc_stats import load_fights, load_rounds
 from fightprob.markets.market_map import fights_frame
 from fightprob.markets.prior import link_kalshi, prefight_prices
@@ -68,7 +68,30 @@ def build_live_tables(
         .select("fight_id", "round", "start_ts", "end_ts")
         .sort("fight_id", "round")
     )
+    corner = (
+        pl.when(pl.col("fighter_id") == pl.col("red_id"))
+        .then(pl.lit("red"))
+        .when(pl.col("fighter_id") == pl.col("blue_id"))
+        .then(pl.lit("blue"))
+    )
+    actions = (
+        parse_actions(live_dir)
+        .join(
+            live_fights.select("live_fight_id", "fight_id", "red_id", "blue_id", "a_is_red"),
+            on="live_fight_id",
+        )
+        .with_columns(corner=corner)
+        .with_columns(
+            side=pl.when(pl.col("corner").is_null())
+            .then(None)
+            .when((pl.col("corner") == "red") == pl.col("a_is_red"))
+            .then(pl.lit("a"))
+            .otherwise(pl.lit("b"))
+        )
+        .select("fight_id", "round", "elapsed_s", "type", "corner", "side", "ts")
+    )
     judge_rounds.write_parquet(out_dir / "judge_rounds.parquet")
+    actions.write_parquet(out_dir / "actions.parquet")
     position_rounds.write_parquet(out_dir / "position_rounds.parquet")
     live_fights.write_parquet(out_dir / "live_fights.parquet")
     round_times.write_parquet(out_dir / "round_times.parquet")
@@ -86,6 +109,7 @@ def build_live_tables(
         "decisions_total": decisions.height,
         "fights_with_position_stats": position_rounds["fight_id"].n_unique(),
         "fights_with_round_times": round_times["fight_id"].n_unique(),
+        "logged_actions": actions.height,
     }
 
 

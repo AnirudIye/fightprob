@@ -1112,6 +1112,69 @@ def _pattern_line(label: str, summary: dict[str, object]) -> str:
     )
 
 
+def _eval_strategies(args: argparse.Namespace) -> int:
+    """Paper trading rules on both venues' tapes: chosen on earlier fights, scored on later."""
+    from fightprob.eval import strategies as st
+
+    prints, asks, _, _ = _venue_tapes(args)
+    prints["polymarket"] = st.shift(prints["polymarket"], args.shift)
+    asks["polymarket"] = st.shift(asks["polymarket"], args.shift)
+    fights = pl.read_parquet(args.processed / "fights.parquet")
+    round_times = pl.read_parquet(args.processed / "round_times.parquet")
+    windows = st.fight_windows(round_times, fights)
+    grids = {venue: st.seconds_grid(prints[venue], windows) for venue in st.VENUES}
+    print(f"Polymarket times moved {args.shift:g} s earlier; split at {args.split!s}")
+    lags = st.lead_lag(grids, (-10, -6, -4, -2, -1, 0, 1, 2, 4, 6, 10))
+    print(
+        "Kalshi's 5-s changes against Polymarket's that many seconds later (a peak at a "
+        "positive lag means Kalshi moves first):"
+    )
+    print(
+        "  "
+        + "  ".join(f"{r['lag_s']:+d}s {r['correlation']:.2f}" for r in lags.iter_rows(named=True))
+    )
+
+    actions = pl.read_parquet(args.processed / "actions.parquet")
+    moments = st.event_moments(actions, round_times)
+    holdout = pl.read_parquet(args.processed / "holdout_scored.parquet")
+    timed = attach_venue_prices(holdout, round_times, prints, [30]).with_columns(
+        ts=(pl.col("bell_ts") + timedelta(seconds=30)).dt.truncate("1s")
+    )
+    columns = {venue: venue_column(venue, 30) for venue in st.VENUES}
+    rows = []
+    for name, signals in st.rule_grid(grids, moments, timed, columns).items():
+        placed = st.execute(signals, asks, grids, windows)
+        for part, chosen in (
+            ("earlier", pl.col("event_date") < args.split),
+            ("later", pl.col("event_date") >= args.split),
+        ):
+            frame = placed.filter(chosen) if placed.height else placed
+            rows.append({"rule": name, "part": part, "signals": len(signals), **st.summary(frame)})
+    results = pl.DataFrame(rows, infer_schema_length=None)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    results.write_csv(args.out)
+
+    def pct(value: Any) -> str:
+        return "    -" if value is None else f"{100 * value:+5.1f}"
+
+    print(
+        f"\nbest setting of each rule on fights before {args.split!s}, and the same setting "
+        "on later fights. Return on money paid [95%]; m60/m300: price one and five minutes "
+        "after the fill minus price and fee paid, cents per contract"
+    )
+    for row in st.pick(results).iter_rows(named=True):
+        print(
+            f"  {row['rule'][:44]:44} earlier {row['bets']:4d} bets {pct(row['return'])}% "
+            f"m60 {pct(row.get('markout_60'))}c | later {row['bets_later'] or 0:4d} bets "
+            f"{pct(row['return_later'])}% [{pct(row['low_later'])},{pct(row['high_later'])}] "
+            f"m60 {pct(row.get('markout_60_later'))}c "
+            f"[{pct(row.get('markout_60_low_later'))},{pct(row.get('markout_60_high_later'))}] "
+            f"m300 {pct(row.get('markout_300_later'))}c"
+        )
+    print(f"every rule and setting is saved to {args.out}")
+    return 0
+
+
 def _eval_patterns(args: argparse.Namespace) -> int:
     """Where betting the model against a venue paid, and whether it held on later fights."""
     _, holdout, _, _, _ = _score_holdout(
@@ -1455,6 +1518,19 @@ def main(argv: list[str] | None = None) -> int:
     patterns_eval.add_argument("--min-bets", type=int, default=25, help="per group")
     patterns_eval.add_argument("--out", type=Path, default=Path("data/outlier/bets.csv"))
     patterns_eval.set_defaults(func=_eval_patterns)
+
+    strategies_eval = eval_commands.add_parser(
+        "strategies", help="paper trading rules on both venues, chosen early and scored late"
+    )
+    venue_arguments(strategies_eval)
+    strategies_eval.add_argument(
+        "--shift", type=float, default=5.0, help="move Polymarket's block times this much earlier"
+    )
+    strategies_eval.add_argument(
+        "--split", type=date.fromisoformat, default=date(2026, 4, 1), help="first later fight"
+    )
+    strategies_eval.add_argument("--out", type=Path, default=Path("data/strategies/results.csv"))
+    strategies_eval.set_defaults(func=_eval_strategies)
 
     corpus = groups.add_parser("corpus", help="video manifest (ids only, no footage)")
     corpus_commands = corpus.add_subparsers(dest="command", required=True)

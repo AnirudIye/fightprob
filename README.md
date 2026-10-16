@@ -354,6 +354,23 @@ points below (+5% to +61%). The earlier fights have almost no fresh prices (six 
 nothing here was chosen on them; it is the distance result again on a second market, and
 the two bets overlap.
 
+**So does the method-of-victory market, which trades far more.** `uv run fightprob eval method`
+sets the model against Kalshi's "Method of Victory" contracts (`KXUFCMOV`: each fighter by
+decision, by KO/TKO/DQ or by submission, or a draw; 3.17 million trades, 6.5 times the
+distance market's). The model splits each fighter's chance of winning into a decision and a
+finish, and shares the finish between KO and submission as the market does. At round breaks
+(2,453 outcome prices traded in the last thirty seconds, 267 fights) the market priced a
+knockout at 20 cents on average and one came 11% of the time (model 10%); submissions 9 cents
+against 6% (model 5%); decisions 32 cents against 37% (model 39%). Buying a fighter's decision
+where the model was ten points above the price, at most $500 a signal over five minutes, made
+41% on the later fights ($78,018 paid, -4% to +87%), against 24% for buying every decision
+(-2% to +49%) and 67% from twenty points (-3% to +152%). Unlike the distance market, quick
+fills mostly hold up: $100 taken only from trades in the next twenty seconds made 26% at ten
+points (-9% to +63%), and the price had moved 1.2 cents its way five minutes later. Betting
+against finishes pays little (+4% on every one, +14% from ten points). Seven of ten months were
+positive. Both decisions together are the distance bet, so this is the same bias a third time,
+on the same fights, with more room to trade.
+
 ### Every fight, replayed
 
 `uv run fightprob eval dashboard` writes one self-contained page,
@@ -497,6 +514,7 @@ uv run fightprob feed report           # each entry's posting delay; Kalshi's pr
 uv run fightprob kalshi backfill       # public trade tape for UFC winner markets
 uv run fightprob kalshi backfill --series KXUFCDISTANCE   # and for the distance markets
 uv run fightprob kalshi backfill --series KXUFCROUNDS     # and for the round-of-finish markets
+uv run fightprob kalshi backfill --series KXUFCMOV        # and for the method-of-victory markets
 uv run fightprob kalshi verify         # tape volume against published volume
 uv run fightprob polymarket backfill   # public trade prints for closed fight markets
 uv run fightprob data build            # processed tables under data/processed/
@@ -511,6 +529,7 @@ uv run fightprob eval dashboard        # the model beside both venues on every f
 uv run fightprob eval strategies       # paper trading rules on both venues' tapes, chosen early, scored late
 uv run fightprob eval distance         # the model against Kalshi's goes-the-distance market
 uv run fightprob eval rounds           # the model against Kalshi's round-of-finish market
+uv run fightprob eval method           # the model against Kalshi's method-of-victory market
 uv run fightprob corpus list           # list full-fight uploads (ids and titles only)
 uv run fightprob corpus build          # match uploads to fights, write corpus/manifest.csv
 uv run fightprob video fetch-models    # pinned pose and person-detector weights

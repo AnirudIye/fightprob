@@ -27,10 +27,12 @@ from fightprob.edge.report import render
 from fightprob.edge.synthetic import PRESETS
 from fightprob.edge.venues import (
     PROVENANCE,
+    MappedFight,
+    SnapshotRun,
     fees_for,
     kalshi_open_fights,
     map_fights,
-    poll_books,
+    record_books,
     venue_config,
 )
 from fightprob.markets.kalshi import KalshiPublic
@@ -122,12 +124,61 @@ def _run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _read_raw(path: Path) -> list[dict[str, Any]]:
+    """The records a snapshot appended, skipping a last line cut short by a crash."""
+    records = []
+    for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return records
+
+
+def save_snapshot(
+    folder: Path,
+    *,
+    started: datetime,
+    run: SnapshotRun,
+    fights: list[MappedFight],
+    left_out: list[dict[str, Any]],
+    interval_s: float,
+) -> Dataset | None:
+    """Build a dataset from the records in `folder/raw.jsonl`, however the run ended, and
+    save it beside them. None when nothing was recorded."""
+    records = _read_raw(folder / "raw.jsonl")
+    if not records:
+        return None
+    config = dataclasses.replace(venue_config(), venue_fees=fees_for(fights))
+    dataset = build_dataset(
+        normalise(records, folder.name),
+        dataset_id=folder.name,
+        name=f"Kalshi and Polymarket books, {run.polls} poll(s) from {started:%Y-%m-%d %H:%M} UTC",
+        source_type=SourceType.APPROVED_ADAPTER,
+        provenance=PROVENANCE
+        | {
+            "polled_from": started.isoformat(),
+            "polls": run.polls,
+            "interval_s": interval_s,
+            "mapping": [fight.mapping_row() for fight in fights],
+            "left_out": left_out,
+            "skipped_fight_polls": run.skipped,
+            "dropped": run.dropped,
+            "stopped": run.stopped,
+            "error": run.error,
+            "suggested_config": config.to_json(),
+        },
+        created_at=started,
+    )
+    save_dataset(dataset, folder.parent)
+    return dataset
+
+
 def _snapshot(args: argparse.Namespace) -> int:
     """Poll Kalshi and Polymarket order books for fights on both and save them as a dataset."""
     kalshi, polymarket = KalshiPublic(), PolymarketPublic()
     started = datetime.now(UTC)
-    records: list[dict[str, Any]] = []
-    polls = 0
+    folder = args.root / "datasets" / f"venues-{started:%Y%m%dT%H%M%SZ}"
     try:
         on_kalshi = kalshi_open_fights(kalshi)
         on_polymarket = polymarket.fights(closed=False)
@@ -136,46 +187,40 @@ def _snapshot(args: argparse.Namespace) -> int:
             f"{len(on_kalshi)} open fights on Kalshi, {len(on_polymarket)} on Polymarket, "
             f"{len(fights)} on both ({len(left_out)} left out as uncertain matches)"
         )
-        for poll in range(args.polls):
-            if poll:
-                time.sleep(args.interval)
-            records.extend(poll_books(kalshi, polymarket, fights, poll))
-            polls += 1
+        if not fights:
+            print("no fight is listed on both venues right now; nothing saved")
+            return 1
+        folder.mkdir(parents=True, exist_ok=True)
+        print(f"appending to {folder / 'raw.jsonl'} as it goes; Ctrl-C stops and keeps it")
+        run = record_books(kalshi, polymarket, fights, folder / "raw.jsonl", polls=args.polls,
+                           interval_s=args.interval)  # fmt: skip
     except KeyboardInterrupt:
-        print(f"stopped after {polls} complete polls")
+        print("stopped before the first poll; nothing saved")
+        return 1
     finally:
         kalshi.close()
         polymarket.close()
-    if not records:
-        print("no fight is listed on both venues right now; nothing saved")
-        return 1
-    dataset_id = f"venues-{started:%Y%m%dT%H%M%SZ}"
-    config = dataclasses.replace(venue_config(), venue_fees=fees_for(fights))
-    dataset = build_dataset(
-        normalise(records, dataset_id),
-        dataset_id=dataset_id,
-        name=f"Kalshi and Polymarket books, {polls} poll(s) from {started:%Y-%m-%d %H:%M} UTC",
-        source_type=SourceType.APPROVED_ADAPTER,
-        provenance=PROVENANCE
-        | {
-            "polled_from": started.isoformat(),
-            "polls": polls,
-            "interval_s": args.interval,
-            "mapping": [fight.mapping_row() for fight in fights],
-            "left_out": left_out,
-            "suggested_config": config.to_json(),
-        },
-        created_at=started,
+    print(
+        f"{run.polls} complete polls, ended: {run.stopped} ({run.skipped} fight-polls skipped "
+        f"on unreadable books, {len(run.dropped)} fights dropped)"
     )
-    folder = save_dataset(dataset, args.root / "datasets")
-    with (folder / "raw.jsonl").open("w", encoding="utf-8") as handle:  # as received
-        for record in records:
-            handle.write(json.dumps(record) + "\n")
+    dataset = save_snapshot(folder, started=started, run=run, fights=fights, left_out=left_out,
+                            interval_s=args.interval)  # fmt: skip
+    if dataset is None:
+        print("no book could be read; nothing saved")
+        raw = folder / "raw.jsonl"
+        if raw.exists() and raw.stat().st_size == 0:
+            raw.unlink()
+            folder.rmdir()
+        return 1
     print(
         f"{dataset.row_count:,} quotes saved to {folder} ({dataset.rejected_count} rejected "
         f"{dataset.rejected_counts or ''})"
     )
     print(f"replay it with: fightprob edge run --dataset {folder} --sensitivity")
+    if run.error:
+        print(f"the run ended on an unexpected error, after saving: {run.error}")
+        return 1
     return 0
 
 

@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fightprob Replay</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Source+Sans+3:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a scoreboard strip of headline numbers, three panels of charts, then a fight
+   picker beside one fight's tape. Lines are the venues, dots are the model. */
+:root {
+  --bg: #f3f5f7;
+  --panel: #ffffff;
+  --ink: #17202a;
+  --muted: #5d6b78;
+  --rule: #d8dee5;
+  --band: #e9edf2;
+  --kalshi: #0f8b8d;
+  --poly: #6a4fc4;
+  --model: #c77700;
+  --win: #1f8a4c;
+  --loss: #c0392b;
+  --focus: #2563eb;
+  --display: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
+  --body: "Source Sans 3", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --mono: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f151b; --panel: #161e26; --ink: #e6ebf0; --muted: #94a3b2; --rule: #2a3642;
+    --band: #1d2732; --kalshi: #2bb3b5; --poly: #9b85f0; --model: #f0a531; --win: #43b874;
+    --loss: #e5675a; --focus: #7aa7ff; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f151b; --panel: #161e26; --ink: #e6ebf0; --muted: #94a3b2; --rule: #2a3642;
+  --band: #1d2732; --kalshi: #2bb3b5; --poly: #9b85f0; --model: #f0a531; --win: #43b874;
+  --loss: #e5675a; --focus: #7aa7ff; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--body);
+}
+.wrap { max-width: 1240px; margin: 0 auto; padding-inline: 16px; padding-block: 20px 48px; display: grid; gap: 20px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; letter-spacing: .01em; margin: 0; text-wrap: balance; }
+h1 { font-size: 2.2rem; line-height: 1.1; }
+h2 { font-size: 1.35rem; }
+h3 { font-size: 1.05rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+p { margin: 0; max-width: 70ch; }
+.muted { color: var(--muted); }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+header { display: grid; gap: 6px; }
+.stamp { font-size: .85rem; color: var(--muted); }
+.panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 16px; display: grid; gap: 12px; min-width: 0; align-content: start; }
+.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); overflow: hidden; }
+.cell { padding: 14px 16px; display: grid; gap: 2px; border-right: 1px solid var(--rule); }
+.cell:last-child { border-right: 0; }
+.cell .label { font-family: var(--display); font-size: 1rem; text-transform: uppercase; letter-spacing: .08em; display: flex; align-items: center; gap: 8px; }
+.cell .big { font-family: var(--display); font-size: 2.4rem; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.swatch { width: 18px; height: 4px; border-radius: 2px; display: inline-block; }
+.swatch.dot { width: 9px; height: 9px; border-radius: 50%; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { fill: var(--muted); font: 11px var(--body); }
+svg .axis { stroke: var(--rule); }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: .85rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.money { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.money div { display: grid; }
+.money b { font-family: var(--mono); font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.pos { color: var(--win); } .neg { color: var(--loss); }
+.browser { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 20px; align-items: start; }
+@media (max-width: 860px) { .browser { grid-template-columns: 1fr; } .cell { border-right: 0; border-bottom: 1px solid var(--rule); } }
+.picker { display: grid; gap: 10px; min-width: 0; }
+.picker input[type="search"] { width: 100%; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 4px; background: var(--bg); color: var(--ink); font: inherit; }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.filters button { font: 600 .8rem var(--body); padding: 4px 10px; border-radius: 999px; border: 1px solid var(--rule); background: var(--panel); color: var(--muted); cursor: pointer; }
+.filters button[aria-pressed="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.list { max-height: 640px; overflow-y: auto; border: 1px solid var(--rule); border-radius: 4px; }
+.row { display: grid; gap: 1px; padding: 8px 10px; border-bottom: 1px solid var(--rule); cursor: pointer; background: var(--panel); width: 100%; text-align: left; border-left: 0; border-right: 0; border-top: 0; font: inherit; color: inherit; }
+.row:hover { background: var(--band); }
+.row[aria-current="true"] { background: var(--band); box-shadow: inset 3px 0 0 var(--model); }
+.row .who { font-weight: 600; font-size: .92rem; }
+.row .meta { font-size: .78rem; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { font: 600 .7rem var(--mono); padding: 0 6px; border-radius: 3px; border: 1px solid var(--rule); }
+.chip.ok { color: var(--win); border-color: var(--win); }
+.chip.bad { color: var(--loss); border-color: var(--loss); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.detail { display: grid; gap: 14px; min-width: 0; }
+.fighthead { display: grid; gap: 4px; }
+.fighthead .names { font-family: var(--display); font-size: 1.7rem; font-weight: 600; line-height: 1.1; }
+.fighthead .names .vs { color: var(--muted); font-weight: 500; padding: 0 6px; }
+.result { font-size: .95rem; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+th, td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+th { font: 600 .78rem var(--body); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+th:first-child, td:first-child { text-align: left; }
+td { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+td:first-child { font-family: var(--body); }
+.tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--panel); font: 12px/1.4 var(--mono); padding: 6px 8px; border-radius: 4px; white-space: nowrap; transform: translate(-50%, -110%); }
+.chartbox { position: relative; }
+label.toggle { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--muted); cursor: pointer; }
+footer { font-size: .85rem; color: var(--muted); display: grid; gap: 6px; }
+@media (prefers-reduced-motion: no-preference) { .row { transition: background .12s; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Fightprob Replay</h1>
+    <p>The in-fight winner model run against past UFC fights, beside the live Kalshi and Polymarket prices for the same fights. Paper results only; no order was placed.</p>
+    <p class="stamp" id="stamp"></p>
+  </header>
+
+  <section class="board" id="board" aria-label="Accuracy at round breaks"></section>
+
+  <section class="grid3">
+    <div class="panel">
+      <h3>Correct picks by round break</h3>
+      <div id="rounds"></div>
+    </div>
+    <div class="panel">
+      <h3>Calibration</h3>
+      <div id="calibration"></div>
+    </div>
+    <div class="panel">
+      <h3>Paper bets on the model</h3>
+      <div id="bets"></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Fight by fight</h2>
+    <div class="browser">
+      <div class="picker">
+        <input type="search" id="search" placeholder="Search a fighter or event" aria-label="Search fights">
+        <div class="filters" role="group" aria-label="Show">
+          <button type="button" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" data-filter="model" aria-pressed="false">Went past round 1</button>
+          <button type="button" data-filter="bets" aria-pressed="false">With bets</button>
+          <button type="button" data-filter="disagree" aria-pressed="false">Model against market</button>
+          <button type="button" data-filter="video" aria-pressed="false">With video</button>
+        </div>
+        <p class="muted" id="count"></p>
+        <div class="list" id="list" role="list"></div>
+      </div>
+      <div class="detail" id="detail"></div>
+    </div>
+  </section>
+
+  <footer id="notes"></footer>
+</div>
+<script>
+const DATA = /*__DATA__*/null;
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const NS = "http://www.w3.org/2000/svg";
+  const pct = (v, d = 1) => v == null ? "–" : (100 * v).toFixed(d) + "%";
+  const prob = (v) => v == null ? "–" : (100 * v).toFixed(0);
+  const money = (v) => (v < 0 ? "−$" : "+$") + Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 0 });
+  const clock = (s) => { const m = Math.floor(Math.abs(s) / 60), r = Math.floor(Math.abs(s) % 60); return (s < 0 ? "−" : "") + m + ":" + String(r).padStart(2, "0"); };
+  const colour = { Model: "var(--model)", Kalshi: "var(--kalshi)", Polymarket: "var(--poly)", kalshi: "var(--kalshi)", polymarket: "var(--poly)" };
+  const venueName = { kalshi: "Kalshi", polymarket: "Polymarket" };
+  function el(tag, attrs, parent) {
+    const node = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+  function text(parent, x, y, value, attrs) {
+    const node = el("text", Object.assign({ x, y }, attrs || {}), parent);
+    node.textContent = value;
+    return node;
+  }
+  function h(tag, cls, html) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (html != null) node.innerHTML = html;
+    return node;
+  }
+  function lastName(n) {
+    const parts = String(n).split(" ");
+    let last = parts.pop();
+    if (/^(Jr\.?|Sr\.?|II|III|IV)$/i.test(last) && parts.length) last = parts.pop();
+    return last;
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+
+  // ---- Header and scoreboard -------------------------------------------------------
+  const both = DATA.scores.both, kal = DATA.scores.kalshi;
+  $("stamp").textContent = `Made ${DATA.made}. Fights from ${DATA.since}. Model: ${DATA.model}, fitted only on fights before each one it predicts. Venue prices: volume-weighted trades over 15 s ending ${DATA.offset_s} s after each round's bell.`;
+  const board = $("board");
+  for (const s of both) {
+    const cell = h("div", "cell");
+    const sw = s.label === "Model" ? '<span class="swatch dot" style="background:var(--model)"></span>' : `<span class="swatch" style="background:${colour[s.label]}"></span>`;
+    cell.appendChild(h("div", "label", `${sw}${esc(s.label)}`));
+    cell.appendChild(h("div", "big", pct(s.accuracy)));
+    cell.appendChild(h("div", "muted", `correct picks · log-loss <span class="num">${s.log_loss.toFixed(3)}</span>`));
+    board.appendChild(cell);
+  }
+  const note = h("div", "cell");
+  note.appendChild(h("div", "label", "Sample"));
+  note.appendChild(h("div", "big", both[0].checkpoints.toLocaleString()));
+  note.appendChild(h("div", "muted", `round breaks in ${both[0].fights} fights priced on both venues. On the ${kal[0].checkpoints} Kalshi priced: model ${pct(kal[0].accuracy)}, Kalshi ${pct(kal[1].accuracy)}.`));
+  board.appendChild(note);
+
+  // ---- Correct picks by round ------------------------------------------------------
+  (function () {
+    const rows = DATA.by_round, W = 300, rowH = 38, top = 14, left = 64, right = 14;
+    const H = top + rows.length * rowH + 26;
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Share of correct picks after each round, by source" });
+    const lo = 0.6, hi = 1.0, x = (v) => left + (W - left - right) * (Math.min(Math.max(v, lo), hi) - lo) / (hi - lo);
+    for (let t = lo; t <= hi + 1e-9; t += 0.1) {
+      el("line", { x1: x(t), x2: x(t), y1: top - 6, y2: H - 22, class: "axis" }, svg);
+      text(svg, x(t), H - 8, Math.round(t * 100) + "%", { "text-anchor": "middle" });
+    }
+    rows.forEach((r, i) => {
+      const y = top + i * rowH + rowH / 2;
+      text(svg, 0, y - 3, `After R${r.after_round}`, { "dominant-baseline": "middle", style: "fill:var(--ink);font-weight:600;font-size:12px" });
+      text(svg, 0, y + 11, `${r.checkpoints} breaks`, { "dominant-baseline": "middle" });
+      const vals = ["Kalshi", "Polymarket", "Model"].map((k) => r[k]);
+      el("line", { x1: x(Math.min(...vals)), x2: x(Math.max(...vals)), y1: y, y2: y, stroke: "var(--rule)", "stroke-width": 3 }, svg);
+      [["Kalshi", -3], ["Polymarket", 3], ["Model", 0]].forEach(([k, dy]) => {
+        const shape = k === "Model" ? el("circle", { cx: x(r[k]), cy: y, r: 6, fill: colour[k] }, svg) : el("rect", { x: x(r[k]) - 2, y: y - 8 + dy, width: 4, height: 16, fill: colour[k] }, svg);
+        const t = el("title", {}, shape); t.textContent = `${k}: ${pct(r[k])}`;
+      });
+    });
+    const box = $("rounds");
+    box.appendChild(svg);
+    box.appendChild(h("div", "legend", '<span><span class="swatch dot" style="background:var(--model)"></span>Model</span><span><span class="swatch" style="background:var(--kalshi)"></span>Kalshi</span><span><span class="swatch" style="background:var(--poly)"></span>Polymarket</span>'));
+    box.appendChild(h("p", "muted", "Rounds 3 and 4 exist only in five-round fights, so those rows rest on about twenty breaks each."));
+  })();
+
+  // ---- Calibration ------------------------------------------------------------------
+  (function () {
+    const W = 320, H = 300, left = 40, bottom = 34, top = 10, right = 12;
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Predicted against observed win rate of the favoured side" });
+    const x = (v) => left + (W - left - right) * (v - 0.5) / 0.5, y = (v) => H - bottom - (H - bottom - top) * (v - 0.5) / 0.5;
+    for (let t = 0.5; t <= 1.0001; t += 0.1) {
+      el("line", { x1: x(t), x2: x(t), y1: y(0.5), y2: y(1), class: "axis" }, svg);
+      el("line", { x1: x(0.5), x2: x(1), y1: y(t), y2: y(t), class: "axis" }, svg);
+      text(svg, x(t), H - bottom + 14, Math.round(t * 100), { "text-anchor": "middle" });
+      text(svg, left - 6, y(t) + 4, Math.round(t * 100), { "text-anchor": "end" });
+    }
+    el("line", { x1: x(0.5), y1: y(0.5), x2: x(1), y2: y(1), stroke: "var(--muted)", "stroke-dasharray": "3 3" }, svg);
+    text(svg, (left + W - right) / 2, H - 4, "Stated chance of the favoured side (%)", { "text-anchor": "middle" });
+    for (const [label, rows] of Object.entries(DATA.calibration)) {
+      const pts = rows.map((r) => [x(r.predicted), y(r.observed)]);
+      el("polyline", { points: pts.map((p) => p.join(",")).join(" "), fill: "none", stroke: colour[label], "stroke-width": 2 }, svg);
+      rows.forEach((r, i) => {
+        const c = el("circle", { cx: pts[i][0], cy: pts[i][1], r: 2.5 + Math.sqrt(r.count) / 4, fill: colour[label], "fill-opacity": 0.85 }, svg);
+        const t = el("title", {}, c); t.textContent = `${label}: said ${pct(r.predicted, 0)}, won ${pct(r.observed, 0)} of ${r.count}`;
+      });
+    }
+    const box = $("calibration");
+    box.appendChild(svg);
+    box.appendChild(h("p", "muted", "How often the side each source favoured went on to win, against the chance it gave. On the dashed line, a stated 70% wins 70% of the time. Same round breaks as the scoreboard."));
+  })();
+
+  // ---- Paper bets ---------------------------------------------------------------------
+  (function () {
+    const box = $("bets");
+    box.appendChild(h("p", "muted", `$${DATA.stake} on the model's side at every round break where it differs from the venue's price by ${Math.round(DATA.min_gap * 100)} points or more. Filled only against later trades at that price or better, taker fees, held to settlement.`));
+    const grid = h("div", "money");
+    for (const venue of ["kalshi", "polymarket"]) {
+      const b = DATA.bets[venue];
+      if (!b || !b.bets) continue;
+      const cls = b.pnl >= 0 ? "pos" : "neg";
+      grid.appendChild(h("div", "", `<span class="muted"><span class="swatch" style="background:${colour[venue]}"></span> ${venueName[venue]}</span><b class="${cls}">${money(b.pnl)}</b><span class="muted num">${b.bets} bets · $${Math.round(b.cost).toLocaleString()} paid</span><span class="muted num">${(100 * b["return"]).toFixed(1)}% (95%: ${(100 * b.low).toFixed(0)} to ${(100 * b.high).toFixed(0)})</span>`));
+    }
+    box.appendChild(grid);
+    const series = ["kalshi", "polymarket"].filter((v) => DATA.bets[v] && DATA.bets[v].running.length);
+    if (!series.length) return;
+    const all = series.flatMap((v) => DATA.bets[v].running);
+    const t0 = Math.min(...all.map((p) => p[0])), t1 = Math.max(...all.map((p) => p[0]));
+    const vmin = Math.min(0, ...all.map((p) => p[1])), vmax = Math.max(0, ...all.map((p) => p[1]));
+    const W = 340, H = 170, left = 46, right = 8, top = 8, bottom = 22;
+    const x = (t) => left + (W - left - right) * (t - t0) / Math.max(t1 - t0, 1);
+    const y = (v) => top + (H - top - bottom) * (vmax - v) / Math.max(vmax - vmin, 1);
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Running paper profit by date" });
+    const step = niceStep((vmax - vmin) / 4);
+    for (let v = Math.ceil(vmin / step) * step; v <= vmax; v += step) {
+      el("line", { x1: left, x2: W - right, y1: y(v), y2: y(v), class: "axis", "stroke-width": v === 0 ? 1.5 : 1 }, svg);
+      text(svg, left - 6, y(v) + 4, (v < 0 ? "−$" : "$") + Math.abs(v).toLocaleString(), { "text-anchor": "end" });
+    }
+    const months = [];
+    for (let d = new Date(t0 * 1000); d.getTime() / 1000 <= t1; d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))) months.push(d);
+    months.forEach((d, i) => { if (i % 3 === 0) text(svg, x(d.getTime() / 1000), H - 6, d.toLocaleString("en-US", { month: "short", year: "2-digit", timeZone: "UTC" }), { "text-anchor": "middle" }); });
+    for (const venue of series) {
+      const pts = DATA.bets[venue].running.map((p) => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`);
+      el("polyline", { points: pts.join(" "), fill: "none", stroke: colour[venue], "stroke-width": 1.8 }, svg);
+    }
+    box.appendChild(svg);
+    box.appendChild(h("p", "muted", "Running profit in date order. A few long shots that won carry most of it; every interval includes zero."));
+  })();
+  function niceStep(raw) { const p = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 1)))); const m = raw / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; }
+
+  // ---- Fight browser ------------------------------------------------------------------
+  const fights = DATA.fights;
+  fights.forEach((f) => {
+    f.key = `${f.a} ${f.b} ${f.event} ${f.date}`.toLowerCase();
+    f.pnl = f.bets.reduce((s, b) => s + b.pnl, 0);
+    f.disagree = f.checkpoints.some((c) => c.model != null && c.kalshi != null && (c.model - 0.5) * (c.kalshi - 0.5) < 0);
+  });
+  let filter = "all", query = "", current = null;
+  try { const saved = localStorage.getItem("replay-filter"); if (saved) filter = saved; } catch (e) { /* storage may be blocked */ }
+  function winnerName(f) { return f.outcome === "a" ? f.a : f.outcome === "b" ? f.b : null; }
+  function resultText(f) {
+    const who = winnerName(f);
+    const how = f.method ? f.method.replace(/^Decision - /, "") : "";
+    const when = f.end_round ? `R${f.end_round} ${clock(f.end_time_s == null ? 300 : f.end_time_s)}` : "";
+    return who ? `${who} won · ${how} · ${when}` : `${f.outcome === "draw" ? "Draw" : "No contest"} · ${how} · ${when}`;
+  }
+  function visible() {
+    return fights.filter((f) => (!query || f.key.includes(query)) && (filter === "all" || (filter === "model" && f.checkpoints.length) || (filter === "bets" && f.bets.length) || (filter === "disagree" && f.disagree) || (filter === "video" && f.video && f.video.length)));
+  }
+  function renderList() {
+    const shown = visible();
+    $("count").textContent = `${shown.length} of ${fights.length} fights`;
+    const list = $("list");
+    list.replaceChildren();
+    for (const f of shown.slice(0, 400)) {
+      const row = h("button", "row");
+      row.type = "button";
+      row.setAttribute("role", "listitem");
+      row.setAttribute("aria-current", String(current === f));
+      const first = f.checkpoints[0];
+      let chips = "";
+      if (first && f.outcome && (f.outcome === "a" || f.outcome === "b")) {
+        const right = (first.model > 0.5) === (f.outcome === "a");
+        chips += `<span class="chip ${right ? "ok" : "bad"}">model R1 ${right ? "✓" : "✗"}</span>`;
+      }
+      if (f.bets.length) chips += `<span class="chip ${f.pnl >= 0 ? "ok" : "bad"}">${money(f.pnl)}</span>`;
+      row.innerHTML = `<span class="who">${esc(f.a)} <span class="muted">vs</span> ${esc(f.b)}</span><span class="meta"><span>${f.date}</span><span>${esc(resultText(f))}</span>${chips}</span>`;
+      row.addEventListener("click", () => { current = f; renderList(); renderFight(f); });
+      list.appendChild(row);
+    }
+    if (shown.length > 400) list.appendChild(h("p", "muted", "Showing the 400 newest; search to narrow."));
+  }
+  document.querySelectorAll(".filters button").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.filter === filter));
+    btn.addEventListener("click", () => {
+      filter = btn.dataset.filter;
+      try { localStorage.setItem("replay-filter", filter); } catch (e) { /* ignore */ }
+      document.querySelectorAll(".filters button").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+      renderList();
+    });
+  });
+  $("search").addEventListener("input", (e) => { query = e.target.value.trim().toLowerCase(); renderList(); });
+
+  let wide = false;
+  function renderFight(f) {
+    const detail = $("detail");
+    detail.replaceChildren();
+    const head = h("div", "fighthead");
+    head.appendChild(h("div", "names", `${esc(f.a)}<span class="vs">vs</span>${esc(f.b)}`));
+    head.appendChild(h("div", "muted", `${esc(f.event)} · ${f.date} · ${f.scheduled} rounds scheduled`));
+    head.appendChild(h("div", "result", esc(resultText(f))));
+    detail.appendChild(head);
+    const tools = h("div", "legend");
+    tools.innerHTML = `<span><span class="swatch" style="background:var(--kalshi)"></span>Kalshi</span><span><span class="swatch" style="background:var(--poly)"></span>Polymarket</span><span><span class="swatch dot" style="background:var(--model)"></span>Model (before the fight: its prior)</span><span><svg width="12" height="12" viewBox="0 0 12 12" style="display:inline;width:12px"><path d="M6 1 L11 11 L1 11 Z" fill="var(--win)"/></svg>Paper bet</span>`;
+    const toggle = h("label", "toggle", `<input type="checkbox" id="wide" ${wide ? "checked" : ""}> Half hour before the bell`);
+    tools.appendChild(toggle);
+    detail.appendChild(tools);
+    const box = h("div", "chartbox");
+    detail.appendChild(box);
+    drawTape(box, f);
+    $("wide").addEventListener("change", (e) => { wide = e.target.checked; renderFight(f); });
+
+    if (f.checkpoints.length || f.prior != null) {
+      const rows = [`<tr><th>Moment</th><th>Model</th><th>Kalshi</th><th>Polymarket</th></tr>`];
+      rows.push(`<tr><td>Before the fight</td><td>${prob(f.prior)}</td><td>–</td><td>–</td></tr>`);
+      for (const c of f.checkpoints) rows.push(`<tr><td>After round ${c.after_round} (+${DATA.offset_s} s)</td><td>${prob(c.model)}</td><td>${prob(c.kalshi)}</td><td>${prob(c.polymarket)}</td></tr>`);
+      const wrap = h("div", "tablewrap");
+      wrap.innerHTML = `<table aria-label="Chance ${esc(f.a)} wins, in percent"><caption class="muted" style="text-align:left;padding-bottom:4px">Chance ${esc(f.a)} wins, %</caption>${rows.join("")}</table>`;
+      detail.appendChild(wrap);
+    } else {
+      detail.appendChild(h("p", "muted", "The model has no prediction for this fight: it has no pre-fight price in the data, or it was not decided."));
+    }
+    if (f.bets.length) {
+      const rows = [`<tr><th>Paper bet</th><th>On</th><th>Model</th><th>Paid</th><th>Cost</th><th>Result</th></tr>`];
+      for (const b of f.bets) rows.push(`<tr><td>${venueName[b.venue]}, after R${b.after_round}</td><td style="text-align:left;font-family:var(--body)">${esc(b.side === "a" ? f.a : f.b)}</td><td>${prob(b.side === "a" ? b.model : 1 - b.model)}</td><td>${Math.round(100 * b.price)}¢</td><td>$${b.cost.toFixed(0)}</td><td class="${b.pnl >= 0 ? "pos" : "neg"}">${money(b.pnl)}</td></tr>`);
+      const wrap = h("div", "tablewrap");
+      wrap.innerHTML = `<table>${rows.join("")}</table>`;
+      detail.appendChild(wrap);
+    }
+    if (f.video && f.video.length) {
+      const la = esc(lastName(f.a)), lb = esc(lastName(f.b));
+      const num = (v, d) => v == null ? "–" : v.toFixed(d);
+      const rows = [`<tr><th>From the video</th><th>${la} fwd</th><th>${lb} fwd</th><th>${la} on top</th><th>${lb} on top</th><th>UFC: ${la} control</th><th>${lb} control</th></tr>`];
+      for (const r of f.video) rows.push(`<tr><td>Round ${r.round}</td><td>${num(r.forward_a, 2)}</td><td>${num(r.forward_b, 2)}</td><td>${num(r.top_s_a, 0)} s</td><td>${num(r.top_s_b, 0)} s</td><td>${num(r.control_s_a, 0)} s</td><td>${num(r.control_s_b, 0)} s</td></tr>`);
+      const wrap = h("div", "tablewrap");
+      wrap.innerHTML = `<table>${rows.join("")}</table>`;
+      detail.appendChild(wrap);
+      detail.appendChild(h("p", "muted", "Experimental, from the broadcast video. Forward: net movement towards the other fighter, in body heights per minute, with the camera's pan taken out. On top: seconds the video shows each fighter on top on the ground, against UFC's own ground-control seconds."));
+    }
+  }
+
+  function drawTape(box, f) {
+    const W = 760, H = 320, left = 44, right = 44, top = 24, bottom = 30;
+    const end = f.rounds.length ? f.rounds[f.rounds.length - 1][1] : 900;
+    const t0 = wide ? -1800 : -300, t1 = end + 180;
+    const x = (t) => left + (W - left - right) * (t - t0) / (t1 - t0);
+    const y = (p) => top + (H - top - bottom) * (1 - p);
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Chance ${f.a} wins through the fight` });
+    f.rounds.forEach(([s, e], i) => {
+      el("rect", { x: x(s), y: top, width: Math.max(x(e) - x(s), 1), height: H - top - bottom, fill: "var(--band)" }, svg);
+      text(svg, (x(s) + x(e)) / 2, top - 8, `R${i + 1}`, { "text-anchor": "middle", style: "font-family:var(--display);font-size:13px;fill:var(--ink)" });
+    });
+    for (const p of [0, 0.25, 0.5, 0.75, 1]) {
+      el("line", { x1: left, x2: W - right, y1: y(p), y2: y(p), class: "axis", "stroke-dasharray": p === 0.5 ? "4 3" : null }, svg);
+      text(svg, left - 6, y(p) + 4, Math.round(p * 100), { "text-anchor": "end" });
+      text(svg, W - right + 6, y(p) + 4, Math.round((1 - p) * 100), { "text-anchor": "start" });
+    }
+    text(svg, left - 6, top - 8, lastName(f.a), { "text-anchor": "end", style: "font-weight:600;fill:var(--ink)" });
+    text(svg, W - right + 6, top - 8, lastName(f.b), { "text-anchor": "start", style: "font-weight:600;fill:var(--ink)" });
+    const tickStep = wide ? 600 : 300;
+    for (let t = Math.ceil(t0 / tickStep) * tickStep; t <= t1; t += tickStep) text(svg, x(t), H - 10, (t === 0 ? "bell " : "") + clock(t), { "text-anchor": "middle" });
+    const lines = {};
+    for (const venue of ["kalshi", "polymarket"]) {
+      const path = f.paths[venue] || [];
+      if (!path.length) continue;
+      let prev = null, d = "";
+      const before = path.filter((p) => p[0] < t0).pop();
+      const pts = (before ? [[t0, before[1]]] : []).concat(path.filter((p) => p[0] >= t0 && p[0] <= t1));
+      for (const [t, p] of pts) {
+        const gap = prev && t - prev[0] > 300;
+        if (!prev || gap) d += `M${x(t).toFixed(1)},${y(p).toFixed(1)}`;
+        else d += `H${x(t).toFixed(1)}V${y(p).toFixed(1)}`;
+        prev = [t, p];
+      }
+      el("path", { d, fill: "none", stroke: colour[venue], "stroke-width": 1.8, "stroke-linejoin": "round" }, svg);
+      lines[venue] = pts;
+    }
+    const modelPts = [];
+    if (f.prior != null) modelPts.push([0, f.prior, "Before the fight"]);
+    for (const c of f.checkpoints) if (c.at_s != null && c.model != null) modelPts.push([c.at_s, c.model, `After round ${c.after_round}`]);
+    if (modelPts.length > 1) {
+      let d = `M${x(modelPts[0][0])},${y(modelPts[0][1])}`;
+      for (const [t, p] of modelPts.slice(1)) d += `H${x(t)}V${y(p)}`;
+      el("path", { d, fill: "none", stroke: "var(--model)", "stroke-width": 1.5, "stroke-dasharray": "5 4" }, svg);
+    }
+    for (const [t, p, label] of modelPts) {
+      const c = el("circle", { cx: x(t), cy: y(p), r: 5.5, fill: "var(--model)", stroke: "var(--panel)", "stroke-width": 1.5 }, svg);
+      const tt = el("title", {}, c); tt.textContent = `Model, ${label.toLowerCase()}: ${prob(p)}% ${f.a}`;
+    }
+    for (const b of f.bets) {
+      const p = b.price == null ? 0.5 : (b.side === "a" ? b.price : 1 - b.price);
+      const cx = x(b.at_s), cy = y(p), up = b.side === "a";
+      const tri = el("path", { d: up ? `M${cx},${cy - 7}L${cx + 6},${cy + 4}L${cx - 6},${cy + 4}Z` : `M${cx},${cy + 7}L${cx + 6},${cy - 4}L${cx - 6},${cy - 4}Z`, fill: b.pnl >= 0 ? "var(--win)" : "var(--loss)" }, svg);
+      const tt = el("title", {}, tri); tt.textContent = `${venueName[b.venue]} paper bet on ${b.side === "a" ? f.a : f.b} at ${Math.round(100 * b.price)}¢: ${money(b.pnl)}`;
+    }
+    if (f.outcome === "a" || f.outcome === "b") {
+      const yEnd = y(f.outcome === "a" ? 1 : 0);
+      el("circle", { cx: x(end), cy: yEnd, r: 4, fill: "none", stroke: "var(--ink)", "stroke-width": 1.5 }, svg);
+    }
+    const cross = el("line", { x1: 0, x2: 0, y1: top, y2: H - bottom, stroke: "var(--muted)", "stroke-width": 1, visibility: "hidden" }, svg);
+    const tip = h("div", "tip"); tip.hidden = true;
+    box.appendChild(svg);
+    box.appendChild(tip);
+    const at = (pts, t) => { let v = null; for (const p of pts || []) { if (p[0] <= t) v = p[1]; else break; } return v; };
+    svg.addEventListener("pointermove", (e) => {
+      const r = svg.getBoundingClientRect(), sx = (e.clientX - r.left) * W / r.width;
+      if (sx < left || sx > W - right) { cross.setAttribute("visibility", "hidden"); tip.hidden = true; return; }
+      const t = t0 + (sx - left) / (W - left - right) * (t1 - t0);
+      cross.setAttribute("x1", sx); cross.setAttribute("x2", sx); cross.setAttribute("visibility", "visible");
+      const k = at(lines.kalshi, t), p = at(lines.polymarket, t);
+      tip.innerHTML = `${clock(t)} from the bell<br>${esc(lastName(f.a))}: Kalshi ${prob(k)} · Poly ${prob(p)}`;
+      tip.style.left = (sx * r.width / W) + "px"; tip.style.top = (top * r.height / H + 8) + "px";
+      tip.hidden = false;
+    });
+    svg.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); tip.hidden = true; });
+  }
+
+  // ---- Notes ------------------------------------------------------------------------
+  $("notes").innerHTML = `<p>How the model works: at each round break it combines a simulation of the judges' cards and the finish risk with two classifiers, all fitted on round statistics of earlier fights, starting from the pre-fight price. It never sees the venues' in-fight prices. Its point on each chart sits at the round's bell; the venues' numbers in the tables are ${DATA.offset_s} s after it.</p><p>Tick marks on the chart are minutes from the first bell; shaded bands are rounds, from UFC's own timing log. A ring at the end marks the winner. The page was generated by <span class="num">uv run fightprob eval dashboard</span> and reads nothing from the network but its fonts.</p>`;
+
+  const start = fights.find((f) => f.bets.length && f.checkpoints.length > 1) || fights[0];
+  current = start;
+  renderList();
+  if (start) renderFight(start);
+})();
+</script>
+</body>
+</html>

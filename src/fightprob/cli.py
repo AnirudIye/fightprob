@@ -1175,6 +1175,115 @@ def _eval_strategies(args: argparse.Namespace) -> int:
     return 0
 
 
+def _eval_distance(args: argparse.Namespace) -> int:
+    """The model's chance a fight goes the distance, against Kalshi's distance market."""
+    from fightprob.eval import distance as dist
+    from fightprob.eval import strategies as st
+    from fightprob.eval.market import attach_prices, timed_checkpoints
+    from fightprob.markets.inplay import price_from_prints
+
+    links = dist.link_markets(
+        load_markets(args.kalshi, dist.SERIES),
+        pl.read_parquet(args.processed / "kalshi_fights.parquet"),
+    )
+    trades = load_trades(args.kalshi, dist.SERIES)
+    prints, offers = dist.prints(trades, links), dist.asks(trades, links)
+    fights = pl.read_parquet(args.processed / "fights.parquet")
+    round_times = pl.read_parquet(args.processed / "round_times.parquet")
+    settled = dist.outcomes(fights, round_times).join(
+        prints.select("fight_id").unique(), on="fight_id", how="semi"
+    )
+    print(f"{links.height} distance markets linked to fights; {settled.height} of them ended")
+
+    _, holdout, _, _, _ = _score_holdout(
+        args.processed, args.holdout, args.stack_start, refit_months=args.refit_months
+    )
+    scored = holdout.drop("a_won").join(settled.select("fight_id", a_won="a_won"), on="fight_id")
+    timed = attach_prices(
+        timed_checkpoints(scored, round_times, plausible_rounds=True),
+        prints,
+        [args.offset],
+        venue="distance",
+    )
+    timed = timed.rename({venue_column("distance", args.offset): "p_market"}).with_columns(
+        ts=(pl.col("bell_ts") + timedelta(seconds=args.offset)).dt.truncate("1s")
+    )
+    priced = timed.drop_nulls("p_market")
+    parts = (
+        ("earlier", pl.col("event_date") < args.split),
+        ("later", pl.col("event_date") >= args.split),
+    )
+    print(
+        f"{priced.height} round breaks of {priced['fight_id'].n_unique()} fights with a "
+        f"distance price {args.offset} s after the bell; split at {args.split!s}"
+    )
+    for part, chosen in parts:
+        frame = priced.filter(chosen)
+        if frame.height:
+            got = frame.select(
+                accuracy("p_distance"), accuracy("p_market").alias("market"),
+                log_loss("p_distance").alias("ll_model"), log_loss("p_market").alias("ll_market"),
+            ).row(0)  # fmt: skip
+            print(
+                f"  {part:7} {frame.height:4d} breaks: correct calls model {100 * got[0]:.1f}% "
+                f"market {100 * got[1]:.1f}%; log-loss model {got[2]:.3f} market {got[3]:.3f}"
+            )
+
+    first = round_times.filter(pl.col("round") == 1).select("fight_id", "start_ts")
+    before = settled.join(first, on="fight_id").select(
+        "fight_id", "a_won", ts=pl.col("start_ts") - timedelta(minutes=5)
+    )
+    pre = before.join(
+        price_from_prints(
+            prints, before.select("fight_id", "ts"), window=timedelta(minutes=60),
+            max_staleness=timedelta(minutes=60),
+        ).select("fight_id", "p_market"),
+        on="fight_id",
+    )  # fmt: skip
+    for label, frame, price in (
+        ("before the fight, market", pre, "p_market"),
+        ("at round breaks, market", priced, "p_market"),
+        ("at round breaks, model", priced, "p_distance"),
+    ):
+        table = dist.calibration(frame, price, "a_won")
+        cells = "  ".join(
+            f"{row['price']:.2f}->{row['went']:.2f} ({row['n']})"
+            for row in table.iter_rows(named=True)
+        )
+        print(f"  went the distance by price, {label}: {cells}")
+
+    grid = st.seconds_grid(prints, settled.with_columns(pl.col("end_ts") + timedelta(minutes=10)))
+    rows = []
+    for gap in (None, 0.05, 0.10, 0.15, 0.20):
+        found = dist.signals(priced, gap=-1.0 if gap is None else gap)
+        name = "every break" if gap is None else f"model {gap:.2f} above"
+        placed = st.execute(found, {"kalshi": offers}, {"kalshi": grid}, settled)
+        capped = dist.capped_takes(found, offers, settled, cap=args.cap)
+        for part, chosen in parts:
+            for kind, frame in (
+                ("$100 within 20 s", placed),
+                (f"up to ${args.cap:,.0f} within 5 min", capped),
+            ):
+                result = st.summary(frame.filter(chosen) if frame.height else frame)
+                rows.append({"rule": name, "stake": kind, "part": part, **result})
+    table = pl.DataFrame(rows, infer_schema_length=None)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    table.write_csv(args.out)
+
+    def pct(value: Any) -> str:
+        return "    -" if value is None else f"{100 * value:+5.1f}"
+
+    print('buying "goes the distance", taker fees, held to settlement; return [95%, by fight]:')
+    for row in table.iter_rows(named=True):
+        print(
+            f"  {row['rule']:18} {row['stake']:26} {row['part']:7} {row['bets']:4d} bets "
+            f"paid ${row['cost']:>8,.0f} profit ${row['pnl']:>+8,.0f} "
+            f"{pct(row['return'])}% [{pct(row['low'])},{pct(row['high'])}]"
+        )
+    print(f"saved to {args.out}")
+    return 0
+
+
 def _eval_patterns(args: argparse.Namespace) -> int:
     """Where betting the model against a venue paid, and whether it held on later fights."""
     _, holdout, _, _, _ = _score_holdout(
@@ -1531,6 +1640,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     strategies_eval.add_argument("--out", type=Path, default=Path("data/strategies/results.csv"))
     strategies_eval.set_defaults(func=_eval_strategies)
+
+    distance_eval = eval_commands.add_parser(
+        "distance", help="the model against Kalshi's goes-the-distance market"
+    )
+    venue_arguments(distance_eval)
+    distance_eval.set_defaults(refit_months=6)
+    distance_eval.add_argument("--offset", type=int, default=30, help="seconds after the bell")
+    distance_eval.add_argument(
+        "--split", type=date.fromisoformat, default=date(2026, 4, 1), help="first later fight"
+    )
+    distance_eval.add_argument("--cap", type=float, default=500.0, help="dollars per signal")
+    distance_eval.add_argument("--out", type=Path, default=Path("data/strategies/distance.csv"))
+    distance_eval.set_defaults(func=_eval_distance)
 
     corpus = groups.add_parser("corpus", help="video manifest (ids only, no footage)")
     corpus_commands = corpus.add_subparsers(dest="command", required=True)

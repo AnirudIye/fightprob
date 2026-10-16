@@ -10,6 +10,7 @@ from fightprob.data.ufc_live import (
     LiveFeed,
     crawl,
     link_to_fights,
+    parse_actions,
     parse_live,
     parse_round_times,
 )
@@ -81,8 +82,12 @@ def _fight(fight_id: int = 11980) -> Json:
     }
 
 
-def _action(kind: str, round_number: int | None, clock: str) -> Json:
-    return {"Type": kind, "RoundNumber": round_number, "Timestamp": f"2025-04-06T02:{clock}Z"}
+def _action(
+    kind: str, round_number: int | None, clock: str, fighter: int | None = None, left: str = ""
+) -> Json:
+    return {"Type": kind, "RoundNumber": round_number, "Timestamp": f"2025-04-06T02:{clock}Z",
+            "FighterId": fighter, "RoundTime": left,
+            "ActionId": int(clock.replace(":", ""))}  # fmt: skip
 
 
 TRACKING = [
@@ -91,7 +96,7 @@ TRACKING = [
     _action("round_end", 1, "10:01"),
     _action("round_end", 1, "10:20"),  # logged twice: the later one stands
     _action("round_start", 2, "11:12"),
-    _action("takedown", 2, "12:00"),
+    _action("takedown", 2, "12:00", fighter=7, left="4:12"),
 ]
 
 
@@ -196,3 +201,18 @@ def test_round_times_come_from_the_event_tracking_log(tmp_path: Path) -> None:
     assert first["end_ts"] == datetime(2025, 4, 6, 2, 10, 20, tzinfo=UTC)
     assert second["start_ts"] == datetime(2025, 4, 6, 2, 11, 12, tzinfo=UTC)
     assert second["end_ts"] is None  # the round was never closed in the log
+
+
+def test_takedowns_and_knockdowns_are_kept_with_the_clock_when_they_happened(
+    tmp_path: Path,
+) -> None:
+    crawl(_feed([]), tmp_path, first_event=1, last_event=1, log=lambda _: None)
+    actions = parse_actions(tmp_path).filter(pl.col("live_fight_id") == 11980)
+    assert actions.height == 1  # the starts, ends and walkout are not actions
+    row = actions.row(0, named=True)
+    assert (row["type"], row["fighter_id"], row["round"], row["elapsed_s"]) == (
+        "takedown",
+        7,
+        2,
+        48,
+    )

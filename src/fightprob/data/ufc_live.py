@@ -294,6 +294,53 @@ def parse_round_times(root: Path) -> pl.DataFrame:
     )
 
 
+ACTIONS = ("takedown", "takedown_attempt", "knockdown", "submission_attempt", "reversal")
+
+
+def parse_actions(root: Path) -> pl.DataFrame:
+    """What the tracking log records inside the rounds, besides their starts and ends:
+    takedowns and attempts at them, knockdowns, submission attempts and reversals.
+
+    Each has the fighter who did it and the clock when it happened (`RoundTime`, the time
+    left). The clock is kept as seconds gone: the wall-clock timestamp is when it was
+    entered at cageside, sometimes a minute later.
+    """
+    rows = []
+    for path in sorted((root / "events").glob("*.json.gz")):
+        for entry in _load(path).get("FightCard") or []:
+            for action in entry.get("FightNightTracking") or []:
+                if action.get("Type") not in ACTIONS or not action.get("RoundNumber"):
+                    continue
+                left = _clock(action.get("RoundTime") or "")
+                rows.append(
+                    {
+                        "live_fight_id": entry["FightId"],
+                        "action_id": action.get("ActionId"),
+                        "fighter_id": action.get("FighterId"),
+                        "type": action["Type"],
+                        "round": action["RoundNumber"],
+                        "elapsed_s": None if left is None else 300 - left,
+                        "ts": _ts(action.get("Timestamp")),
+                    }
+                )
+    return (
+        pl.DataFrame(
+            rows,
+            schema={
+                "live_fight_id": pl.Int64,
+                "action_id": pl.Int64,
+                "fighter_id": pl.Int64,
+                "type": pl.String,
+                "round": pl.Int32,
+                "elapsed_s": pl.Int32,
+                "ts": pl.Datetime("us", "UTC"),
+            },
+        )
+        .unique(maintain_order=True)
+        .sort("live_fight_id", "round", "elapsed_s", "action_id", nulls_last=True)
+    )
+
+
 def link_to_fights(fights: pl.DataFrame, live_fights: pl.DataFrame) -> pl.DataFrame:
     """Match feed fights to ufcstats fights by fighter pair and date (within two days).
 

@@ -253,6 +253,53 @@ And the newest card on disk, 10 October, taken on its own with the refitted mode
 0.13 whom the model had at 0.69, and who won) made $691. Five fights that had already
 been counted in the figures above are not a test.
 
+### Trading rules tried on both venues
+
+`uv run fightprob eval strategies` tries 100 paper trading rules and settings on the trade tapes of both
+venues: following whichever venue moved first, following or fading sharp moves, buying the
+fighter who just scored a knockdown, takedown, reversal or submission attempt, and buying
+favourites or long shots at round breaks. Every order arrives two seconds after its signal
+and fills only against later trades at the price seen plus two cents or better, pays
+taker fees and is held to settlement. Each fill is also marked to the venue's price one
+and five minutes later, which shows whether the price moved its way without the noise of
+the result. Each rule's setting is chosen on fights before April 2026 and scored once on
+the fights after.
+
+Polymarket's trade times are block times, about 3.5 seconds after the match. On its raw
+clock Kalshi seems to move first; once that is corrected the two venues move within a
+second or two of each other. A rule that bought on Polymarket after Kalshi moved made
++18.5% on the raw clock and nothing on the corrected one: the stale prices it filled at
+had been traded before Kalshi moved. No rule that follows one venue held up.
+
+| Rule (best setting on earlier fights) | Earlier fights | Later fights | Price one minute later, later fights |
+|---|---|---|---|
+| Buy the knockdown scorer on Kalshi 5 s after the knockdown | 51 bets, +29% | 84 bets, +9% (-7% to +29%) | +6.7c (1.7c to 12.0c) |
+| Buy on Kalshi after Polymarket moves 5 points | 59 bets, -3% | 128 bets, +34% (-3% to +75%) | +4.7c |
+| Buy on Polymarket after Kalshi moves 15 points | 46 bets, +20% | 126 bets, 0% (-22% to +26%) | +0.7c |
+| Follow a 30-point move on Kalshi | 215 bets, +4% | 164 bets, +1% | +0.3c |
+| Buy the takedown scorer on Kalshi at 5 s | 459 bets, +9% | 550 bets, -4% | -0.2c |
+| Favourites at 90-97 cents at a round break, Kalshi | 60 bets, +3% | 59 bets, +4.5% (0.1% to 6.8%) | -2.6c |
+| Long shots at 3-10 cents at a round break, Kalshi | 58 bets, -52% | 59 bets, -72% | +0.3c |
+
+**Knockdowns are the one thing that held up.** After a knockdown the price keeps moving
+towards the fighter who scored it for about a minute: bought at 5 seconds, it stood 11.4c
+higher a minute later on the earlier fights (5.9c to 16.4c) and 6.7c higher on the later ones
+(1.7c to 12.0c), and still 7.3c higher at five minutes. Bought at 15 or 30 seconds the gain is
+smaller, and at 60 seconds there is none. This is the underreaction to public news that a
+2026 study of prediction markets describes. About $800 changed hands near the signal price
+in the twenty seconds after a typical knockdown on Kalshi (more than $16,000 after one in
+ten), and far less on Polymarket. Two refinements look larger but rest on few bets and
+were noticed after looking: where the model already rated the fighter who scored the
+knockdown above the price paid (+17c and +21c a minute later, 16 and 11 bets), and where one
+venue had not yet moved when the other had (+15c, 12 bets).
+
+What this needs is speed, not a better model: the knockdown has to be known within about
+fifteen seconds, and streamed broadcasts run later than that. A detector that looked for a
+fighter falling out of an open stance in the stored poses found 4 of 9 knockdowns on the
+fifteen choosing fights with 24 false alarms an hour; it would need training on many logged
+knockdowns. The favourite-longshot pattern is real but small: long shots lose heavily,
+favourites barely pay. The model at round breaks still trails both venues (section above).
+
 ### Video: a timeline of the fight, checked on thirty fights
 
 The first video step turns a broadcast into a timeline without any hand labelling.
@@ -388,6 +435,7 @@ uv run fightprob eval venues           # the model beside Kalshi and Polymarket
 uv run fightprob eval fight allen duncan   # one fight, round by round
 uv run fightprob eval outlier          # paper trades when one venue is the outlier
 uv run fightprob eval patterns         # where bets on the model paid, tested on later fights
+uv run fightprob eval strategies       # paper trading rules on both venues' tapes, chosen early, scored late
 uv run fightprob corpus list           # list full-fight uploads (ids and titles only)
 uv run fightprob corpus build          # match uploads to fights, write corpus/manifest.csv
 uv run fightprob video fetch-models    # pinned pose and person-detector weights

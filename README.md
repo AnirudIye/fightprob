@@ -355,6 +355,16 @@ the kept-apart half alone its interval still reaches a coin flip. Naming inside 
 noisy look by look (the tape and the shorts agree on 64% and 71% of the looks where both can
 be read); the per-round majority is what holds up.
 
+**Strike labels: a pilot that did not work.** Placing strikes in time needs labels, and the
+live feed logs takedowns and knockdowns but not strikes. Labels were therefore made by
+looking at frames: sheets of every stored look, ten a second, cropped to the two fighters.
+On the first 88 seconds of Prochazka against Rountree, round 1, this gave 46 strikes marked
+as sure, where UFC's statisticians count 56 in the whole 300-second round, about three
+times their rate. Looked at again at the full 30 frames a second, three of four of the
+"jabs" were hand-fighting at range, which the official count leaves out. Labels taken from
+stills are not good enough to test a strike spotter against. UFC's own per-round counts, by
+fighter, target and position, exist for every round and are the labels to use.
+
 ## Setup
 
 ```bash

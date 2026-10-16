@@ -410,6 +410,19 @@ def locate(spans: Sequence[RoundSpan], video_s: float) -> tuple[int, float] | No
     return None
 
 
+def video_time(spans: Sequence[RoundSpan], round_number: int, elapsed_s: float) -> float | None:
+    """The moment of video at which the clock showed `elapsed_s` gone in a round; the
+    inverse of `locate`. None if the round was not read or the moment is outside it."""
+    for span in spans:
+        if span.number != round_number:
+            continue
+        for stretch in span.stretches:
+            moment = stretch.start_s + elapsed_s
+            if stretch.first_s - 1 <= moment <= stretch.last_s + 1:
+                return moment
+    return None
+
+
 def spread_frames(path: str, count: int = 90) -> Iterator[Image]:
     """Frames spread evenly through a video file, leaving out its first and last twentieth."""
     capture = cv2.VideoCapture(path)

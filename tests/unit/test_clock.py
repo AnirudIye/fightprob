@@ -23,6 +23,7 @@ from fightprob.video.clock import (
     sample_video,
     save_rounds,
     split_clock,
+    video_time,
 )
 
 Frame = NDArray[np.uint8]
@@ -190,6 +191,10 @@ def test_a_stopped_clock_does_not_split_a_round() -> None:
     assert locate(spans, 600.5) is None  # the clock is stopped, whatever the other timer shows
     assert two.elapsed(600.5) == pytest.approx(261.0, abs=0.2)  # and holds at 0:39 left
     assert two.elapsed(315.0) == 0.0
+    # And back: the moment the clock showed a time, in whichever stretch it fell.
+    assert video_time(spans, 2, 80.0) == pytest.approx(400.0, abs=0.1)
+    assert video_time(spans, 2, 280.0) == pytest.approx(630.0, abs=0.1)
+    assert video_time(spans, 3, 10.0) is None
 
 
 def test_a_clock_that_slips_a_second_at_a_time_stays_one_round() -> None:

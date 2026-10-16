@@ -14,6 +14,7 @@ import httpx
 from fightprob.data.sources import sha256_of
 
 _OPENMMLAB = "https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk"
+_RTMO = "https://download.openmmlab.com/mmpose/v1/projects/rtmo/onnx_sdk"
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,15 @@ MODELS: dict[str, ModelFile] = {
             "5c0a4bf67953e6d2ac43ce15e77dc9d5d354ae18430a47d2c5963a7bc5683e3c",
             (192, 256),
         ),
+        # One-stage: finds every person's keypoints at once, so two tangled fighters can
+        # come out as two people where the detector above sees one box.
+        ModelFile(
+            "rtmo_m_body",
+            f"{_RTMO}/rtmo-m_16xb16-600e_body7-640x640-39e78cc4_20231211.zip",
+            "6b9d3be1323cc030444f731bbe593ea61f59b9481e23da2f8b60cb4b72136e16",
+            "750d872151ff4652f02c738efc3a547e112ce9b688fe920bc17f948e8c3afdac",
+            (640, 640),
+        ),
     )
 }
 
@@ -60,7 +70,11 @@ MODELS: dict[str, ModelFile] = {
 def extract_onnx(archive: bytes) -> bytes:
     """Return the single end2end.onnx member of a model archive; touch nothing else."""
     with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
-        members = [name for name in bundle.namelist() if name.endswith("/end2end.onnx")]
+        members = [
+            name
+            for name in bundle.namelist()
+            if name == "end2end.onnx" or name.endswith("/end2end.onnx")
+        ]
         if len(members) != 1:
             raise ValueError(f"expected one end2end.onnx in the archive, found {len(members)}")
         return bundle.read(members[0])

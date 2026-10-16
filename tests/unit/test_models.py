@@ -27,6 +27,15 @@ def test_only_the_model_file_is_taken_from_the_archive() -> None:
         extract_onnx(_archive(b"weights", extra_onnx=True))
 
 
+def test_a_model_file_at_the_top_of_the_archive_is_found_too() -> None:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as bundle:
+        bundle.writestr("deploy.json", "{}")
+        bundle.writestr("end2end.onnx", b"weights")
+        bundle.writestr("not_end2end.onnx", b"other")
+    assert extract_onnx(buffer.getvalue()) == b"weights"
+
+
 def test_fetch_verifies_both_hashes_and_writes_only_the_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

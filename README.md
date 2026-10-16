@@ -300,6 +300,57 @@ fifteen choosing fights with 24 false alarms an hour; it would need training on 
 knockdowns. The favourite-longshot pattern is real but small: long shots lose heavily,
 favourites barely pay. The model at round breaks still trails both venues (section above).
 
+### Using the model itself to trade
+
+Three ways of trading on the model's own numbers were tried on the tapes, each judged on
+fights from April 2026 after anything was chosen on earlier ones.
+
+**The decision window does not work.** After a fight goes the distance, Kalshi trades for
+a minute or two while the cards are collected. The model's scorecard part reads every round
+at the final bell, yet on the 126 close decisions still open then, the market called the
+winner 81.7% of the time and the model 70.6%; adding the model to the price changed nothing
+(log-loss 0.407 against 0.406). The market sees what the judges see, and the statistics do not.
+
+**Quoting around the model loses money.** Resting bids a few cents under a fair value at
+each round break were filled whenever later trades went through them. With the market price
+as the fair value they broke about even (-3.5% at four cents' margin); with the model it lost
+26.7% (-38.7% to -14.4%). An off-market quote is taken by whoever knows more, which is
+exactly when the model is wrong.
+
+**The distance market does.** `uv run fightprob eval distance` sets the model's chance that a
+fight goes the distance against Kalshi's "To Go The Distance" market (from January 2026; 510
+round breaks of 271 fights). Before the first bell that market is well calibrated; once the
+fight is under way it prices finishes too high:
+
+| Market price at a round break | Fights | Went the distance |
+|---|---|---|
+| Under 20 cents | 17 | 35% |
+| 20-40 cents | 78 | 62% |
+| 40-60 cents | 155 | 63% |
+| 60-80 cents | 189 | 77% |
+| 80-100 cents | 71 | 87% |
+
+The model, which adds up the finish risk of every round still to come, sits close to what
+happened, and its gap to the price sorts the bets: on the later fights, buying "goes the
+distance" lost 6% where the model was below the price, made 16% where it was up to ten points
+above, 31% from ten points and 68% from twenty (+23% to +108%, 50 bets of $100). Taking at
+most $500 a signal over five minutes, the ten-point rule paid $59,665 and made $12,515
+(+21%, -6% to +46%). Those fills are trades that went to someone else, so they are the most
+that could have been had, and the market is thin: a median of nothing traded near the price
+in the twenty seconds after a signal. Resting a bid instead loses (-20%): it is filled when a
+finish becomes likelier. The fights after 17 October 2026 are the clean test.
+
+**The round-of-finish market shows the same bias.** `uv run fightprob eval rounds` sets the
+model's chance a fight ends before round k against Kalshi's "Round of Finish" contracts
+(`KXUFCROUNDS`; 141 round breaks with a price traded in the last thirty seconds, from 710
+markets). In-fight the market again prices finishes too high, and most of all where it is
+surest: at 89 cents a finish came 56% of the time, at 33 cents 23%. Buying "the fight lasts"
+where the model's finish chance was under the price, at most $500 a signal over five minutes,
+made 41% on the later fights (81 signals, $12,403 paid, +13% to +66%) and 37% from ten
+points below (+5% to +61%). The earlier fights have almost no fresh prices (six signals), so
+nothing here was chosen on them; it is the distance result again on a second market, and
+the two bets overlap.
+
 ### Video: a timeline of the fight, checked on thirty fights
 
 The first video step turns a broadcast into a timeline without any hand labelling.
@@ -425,6 +476,8 @@ uv run pytest
 uv run fightprob data fetch            # pinned statistics, scorecard and odds files
 uv run fightprob data crawl-live       # per-round judges' scores (resumable)
 uv run fightprob kalshi backfill       # public trade tape for UFC winner markets
+uv run fightprob kalshi backfill --series KXUFCDISTANCE   # and for the distance markets
+uv run fightprob kalshi backfill --series KXUFCROUNDS     # and for the round-of-finish markets
 uv run fightprob kalshi verify         # tape volume against published volume
 uv run fightprob polymarket backfill   # public trade prints for closed fight markets
 uv run fightprob data build            # processed tables under data/processed/
@@ -436,6 +489,8 @@ uv run fightprob eval fight allen duncan   # one fight, round by round
 uv run fightprob eval outlier          # paper trades when one venue is the outlier
 uv run fightprob eval patterns         # where bets on the model paid, tested on later fights
 uv run fightprob eval strategies       # paper trading rules on both venues' tapes, chosen early, scored late
+uv run fightprob eval distance         # the model against Kalshi's goes-the-distance market
+uv run fightprob eval rounds           # the model against Kalshi's round-of-finish market
 uv run fightprob corpus list           # list full-fight uploads (ids and titles only)
 uv run fightprob corpus build          # match uploads to fights, write corpus/manifest.csv
 uv run fightprob video fetch-models    # pinned pose and person-detector weights

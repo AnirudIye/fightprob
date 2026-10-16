@@ -1112,6 +1112,101 @@ def _pattern_line(label: str, summary: dict[str, object]) -> str:
     )
 
 
+def _eval_dashboard(args: argparse.Namespace) -> int:
+    """The model run against past fights beside both venues' live prices, as one HTML page."""
+    from fightprob.eval import dashboard
+
+    _, holdout, _, holdout_start, _ = _score_holdout(
+        args.processed, args.holdout, args.stack_start, refit_months=args.refit_months
+    )
+    prints, asks, kalshi_links, polymarket_links = _venue_tapes(args)
+    round_times = pl.read_parquet(args.processed / "round_times.parquet")
+    listed = pl.concat([kalshi_links.select("fight_id"), polymarket_links.select("fight_id")])
+    fights = (
+        pl.read_parquet(args.processed / "fights.parquet")
+        .filter(pl.col("event_date") >= args.since)
+        .join(listed.unique(), on="fight_id", how="semi")
+    )
+    shown = holdout.join(fights.select("fight_id"), on="fight_id", how="semi")
+    timed = attach_venue_prices(shown, round_times, prints, [args.offset])
+    columns = {venue: venue_column(venue, args.offset) for venue in VENUES}
+    placed = {}
+    for venue in VENUES:
+        settings = outlier.Settings(
+            rule=outlier.MODEL, against=venue, close=0.0, far=args.min_gap, stake=args.stake
+        )
+        placed[venue] = patterns.bets(
+            attach_venue_prices(shown, round_times, prints, []),
+            {venue: prints[venue]},
+            {venue: asks[venue]},
+            settings,
+        )
+    windows = dashboard.fight_windows(fights, round_times)
+    paths = {venue: dashboard.price_paths(prints[venue], windows) for venue in VENUES}
+    video = (
+        dashboard.video_rounds(
+            pl.read_csv(args.moves),
+            pl.read_csv(args.split),
+            pl.read_parquet(args.processed / "live_fights.parquet"),
+        )
+        if args.moves.exists() and args.split.exists()
+        else {}
+    )
+    model = "stack" + (
+        f", base models refitted every {args.refit_months} months" if args.refit_months else ""
+    )
+    payload = {
+        "made": dashboard.made_at(),
+        "model": model,
+        "holdout_from": str(holdout_start),
+        "since": str(args.since),
+        "offset_s": args.offset,
+        "min_gap": args.min_gap,
+        "stake": args.stake,
+        "scores": {
+            "both": dashboard.scores(
+                timed,
+                {
+                    "Model": "p_stack",
+                    "Kalshi": columns["kalshi"],
+                    "Polymarket": columns["polymarket"],
+                },
+            ),
+            "kalshi": dashboard.scores(timed, {"Model": "p_stack", "Kalshi": columns["kalshi"]}),
+        },
+        "by_round": dashboard.scores_by_round(
+            timed,
+            {"Model": "p_stack", "Kalshi": columns["kalshi"], "Polymarket": columns["polymarket"]},
+        ),
+        "calibration": {
+            label: dashboard.calibration(
+                timed.drop_nulls([columns["kalshi"], columns["polymarket"]]),
+                column,
+                [0.5, 0.6, 0.7, 0.8, 0.9, 1.0001],
+            )
+            for label, column in (
+                ("Model", "p_stack"),
+                ("Kalshi", columns["kalshi"]),
+                ("Polymarket", columns["polymarket"]),
+            )
+        },
+        "bets": {venue: dashboard.bet_summary(placed[venue]) for venue in VENUES},
+        "fights": dashboard.fight_entries(
+            fights, round_times, shown, timed, paths, placed, args.offset, video
+        ),
+    }
+    page = dashboard.render(payload)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(page, encoding="utf-8")
+    both = payload["scores"]["both"]
+    print(
+        f"{len(payload['fights'])} fights since {args.since}; {both[0]['checkpoints']} round "
+        f"breaks priced on both venues; {sum(p.height for p in placed.values())} paper bets"
+    )
+    print(f"wrote {args.out} ({len(page) / 1e6:.1f} MB); open it in a browser")
+    return 0
+
+
 def _eval_strategies(args: argparse.Namespace) -> int:
     """Paper trading rules on both venues' tapes: chosen on earlier fights, scored on later."""
     from fightprob.eval import strategies as st
@@ -1794,6 +1889,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     rounds_eval.add_argument("--cap", type=float, default=500.0, help="dollars per signal")
     rounds_eval.set_defaults(func=_eval_rounds)
+
+    dashboard_eval = eval_commands.add_parser(
+        "dashboard", help="the model beside both venues on past fights, as an HTML page"
+    )
+    venue_arguments(dashboard_eval)
+    dashboard_eval.set_defaults(refit_months=6)
+    dashboard_eval.add_argument(
+        "--since", type=date.fromisoformat, default=date(2025, 5, 1), help="first fight shown"
+    )
+    dashboard_eval.add_argument("--offset", type=int, default=30, help="seconds after the bell")
+    dashboard_eval.add_argument("--min-gap", type=float, default=0.05, help="model to price")
+    dashboard_eval.add_argument("--stake", type=float, default=100.0, help="dollars per bet")
+    dashboard_eval.add_argument("--out", type=Path, default=Path("data/dashboard/fights.html"))
+    dashboard_eval.add_argument(
+        "--moves", type=Path, default=Path("data/video/moves.csv"), help="from `video moves`"
+    )
+    dashboard_eval.add_argument("--split", type=Path, default=Path("corpus/position_split.csv"))
+    dashboard_eval.set_defaults(func=_eval_dashboard)
 
     corpus = groups.add_parser("corpus", help="video manifest (ids only, no footage)")
     corpus_commands = corpus.add_subparsers(dest="command", required=True)

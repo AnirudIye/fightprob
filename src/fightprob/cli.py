@@ -44,6 +44,7 @@ from fightprob.eval.venues import (
     fight_timeline,
     prefight_prices,
 )
+from fightprob.feed.cli import add_commands as add_feed_commands
 from fightprob.markets import polymarket_tape
 from fightprob.markets.inplay import kalshi_prints, polymarket_prints
 from fightprob.markets.kalshi import KalshiPublic
@@ -2017,6 +2018,7 @@ def main(argv: list[str] | None = None) -> int:
     identity.set_defaults(func=_video_identity)
 
     add_edge_commands(groups)
+    add_feed_commands(groups)
 
     args = parser.parse_args(argv)
     result: int = args.func(args)

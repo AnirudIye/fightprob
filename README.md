@@ -18,7 +18,10 @@ rounds and finish time on all 30), and the seconds spent at distance, in the cli
 on the ground are estimated from pose, to within 11 seconds a round of UFC's own
 figures on fights the thresholds never saw. Where both fighters are in view they are
 told apart by two cues that agree 98% of the time, and which of them is the red corner
-was confirmed on 14 fights, by eye and by their stance. A cross-venue research engine
+was confirmed on 14 fights, by eye and by their stance. A second pass takes the camera's
+movement out, so each fighter's own steps can be measured, and tells two tangled fighters
+apart well enough to say who was on top on the ground (UFC's controller in 34 of 38 rounds).
+Every fight since May 2025 can be replayed on one page beside both venues' prices. A cross-venue research engine
 compares Kalshi and Polymarket quotes in simulation, and a paper-trading test covers
 the case where the model sides with one venue against the other.
 

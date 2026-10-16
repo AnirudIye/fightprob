@@ -1284,6 +1284,132 @@ def _eval_distance(args: argparse.Namespace) -> int:
     return 0
 
 
+def _eval_rounds(args: argparse.Namespace) -> int:
+    """The model's chance a fight ends before round k, against Kalshi's round-of-finish market."""
+    from fightprob.eval import distance as dist
+    from fightprob.eval import rounds as rnd
+    from fightprob.eval import strategies as st
+    from fightprob.eval.market import timed_checkpoints
+    from fightprob.markets.inplay import price_from_prints
+    from fightprob.models.winner import fit_models, refit_starts
+
+    links = rnd.link_markets(
+        load_markets(args.kalshi, rnd.SERIES),
+        pl.read_parquet(args.processed / "kalshi_fights.parquet"),
+    )
+    trades = load_trades(args.kalshi, rnd.SERIES)
+    fights = pl.read_parquet(args.processed / "fights.parquet")
+    rounds = pl.read_parquet(args.processed / "rounds.parquet")
+    judges = pl.read_parquet(args.processed / "judge_rounds.parquet")
+    round_times = pl.read_parquet(args.processed / "round_times.parquet")
+    pool = fights.filter(
+        pl.col("method_class").is_in(["decision", "ko_tko", "submission"])
+        & pl.col("outcome").is_in(["a", "b"])
+    ).join(links.select("fight_id").unique(), on="fight_id", how="semi")
+    if pool.height == 0:
+        print(
+            "no ended fight has a round-of-finish market; "
+            "run `kalshi backfill --series KXUFCROUNDS`"
+        )
+        return 1
+    last = pool.select(pl.col("event_date").max()).item()
+    starts = refit_starts(args.first_fit, last, args.refit_months)
+    parts = []
+    for start, end in zip(starts, [*starts[1:], None], strict=True):
+        block = pool.filter(pl.col("event_date") >= start)
+        block = block if end is None else block.filter(pl.col("event_date") < end)
+        if block.height:
+            parts.append(rnd.finish_risks(fit_models(fights, rounds, judges, start), block, rounds))
+    risks = pl.concat(parts).join(
+        pool.select("fight_id", "end_round", "method_class"), on="fight_id"
+    )
+    print(f"{links.height} round-of-finish markets linked; {risks.height} round breaks scored")
+
+    rows, scored = [], []
+    for k in (3, 4, 5):
+        market = trades.join(
+            links.filter(pl.col("k") == k).select("ticker", "fight_id"), on="ticker"
+        )
+        if market.height == 0:
+            continue
+        still_open = pl.col(f"ends_before_{k}").is_not_null() & (pl.col("after_round") <= k - 2)
+        checkpoints = risks.filter(still_open).with_columns(
+            p_model=pl.col(f"ends_before_{k}"),
+            a_won=(pl.col("method_class") != "decision") & (pl.col("end_round") < k),
+        )
+        timed = timed_checkpoints(checkpoints, round_times, plausible_rounds=True)
+        moments = timed.select(
+            "fight_id", "after_round", ts=pl.col("bell_ts") + timedelta(seconds=30)
+        )
+        fresh = price_from_prints(
+            dist.prints(market, links), moments, window=timedelta(seconds=15),
+            max_staleness=timedelta(seconds=args.fresh),
+        )  # fmt: skip
+        timed = (
+            timed.join(
+                fresh.select("fight_id", "after_round", "p_market"), on=["fight_id", "after_round"]
+            )
+            .drop_nulls("p_market")
+            .with_columns(ts=pl.col("bell_ts") + timedelta(seconds=30))
+        )
+        scored.append(timed.select("fight_id", "event_date", "a_won", "p_model", "p_market"))
+        settled = (
+            checkpoints.select("fight_id", "event_date", "a_won").unique("fight_id")
+            .join(timed.select("fight_id").unique(), on="fight_id", how="semi")
+        )  # fmt: skip
+        offers = dist.asks(market, links)
+        for gap in (0.0, 0.10, 0.20):
+            found = [
+                {"fight_id": r["fight_id"], "ts": r["ts"].replace(microsecond=0), "venue": "kalshi",
+                 "side": "b", "seen": 1 - r["p_market"]}
+                for r in timed.iter_rows(named=True) if r["p_market"] - r["p_model"] >= gap
+            ]  # fmt: skip
+            taken = dist.capped_takes(found, offers, settled, cap=args.cap)
+            if taken.height:
+                rows.append(taken.with_columns(gap=pl.lit(gap), k=pl.lit(k)))
+    every = pl.concat(scored)
+    print(
+        f"{every.height} round breaks with a {args.fresh:g}-s fresh price; chance it ends before "
+        "round k, by the market's price -> how often it did (model's mean):"
+    )
+    table = (
+        every.with_columns(bucket=(pl.col("p_market") / 0.2).floor() * 0.2)
+        .group_by("bucket")
+        .agg(
+            n=pl.len(),
+            market=pl.col("p_market").mean(),
+            model=pl.col("p_model").mean(),
+            went=pl.col("a_won").cast(pl.Float64).mean(),
+        )  # fmt: skip
+        .sort("bucket")
+    )
+    for row in table.iter_rows(named=True):
+        print(
+            f"  {row['market']:.2f} -> {row['went']:.2f} "
+            f"({row['n']} breaks; model {row['model']:.2f})"
+        )
+    placed = pl.concat(rows) if rows else pl.DataFrame()
+    print(
+        'buying "the fight lasts" where the model gives a finish less than the price, '
+        f"up to ${args.cap:,.0f} a signal within 5 min:"
+    )
+    for gap in (0.0, 0.10, 0.20):
+        for part, chosen in (
+            ("earlier", pl.col("event_date") < args.split),
+            ("later", pl.col("event_date") >= args.split),
+        ):
+            frame = placed.filter((pl.col("gap") == gap) & chosen) if placed.height else placed
+            result = st.summary(frame)
+            if result["bets"]:
+                print(
+                    f"  model {gap:.2f} below, {part:7}: {result['bets']:3d} signals filled, paid "
+                    f"${result['cost']:,.0f}, profit ${result['pnl']:+,.0f}, "
+                    f"{100 * result['return']:+.1f}% [{100 * (result['low'] or 0):+.1f}, "
+                    f"{100 * (result['high'] or 0):+.1f}]"
+                )
+    return 0
+
+
 def _eval_patterns(args: argparse.Namespace) -> int:
     """Where betting the model against a venue paid, and whether it held on later fights."""
     _, holdout, _, _, _ = _score_holdout(
@@ -1653,6 +1779,21 @@ def main(argv: list[str] | None = None) -> int:
     distance_eval.add_argument("--cap", type=float, default=500.0, help="dollars per signal")
     distance_eval.add_argument("--out", type=Path, default=Path("data/strategies/distance.csv"))
     distance_eval.set_defaults(func=_eval_distance)
+
+    rounds_eval = eval_commands.add_parser(
+        "rounds", help="the model against Kalshi's round-of-finish market"
+    )
+    venue_arguments(rounds_eval)
+    rounds_eval.set_defaults(refit_months=6)
+    rounds_eval.add_argument(
+        "--first-fit", type=date.fromisoformat, default=date(2023, 10, 7), help="first refit date"
+    )
+    rounds_eval.add_argument("--fresh", type=float, default=30.0, help="newest trade at most, s")
+    rounds_eval.add_argument(
+        "--split", type=date.fromisoformat, default=date(2026, 4, 1), help="first later fight"
+    )
+    rounds_eval.add_argument("--cap", type=float, default=500.0, help="dollars per signal")
+    rounds_eval.set_defaults(func=_eval_rounds)
 
     corpus = groups.add_parser("corpus", help="video manifest (ids only, no footage)")
     corpus_commands = corpus.add_subparsers(dest="command", required=True)

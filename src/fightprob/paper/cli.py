@@ -20,17 +20,24 @@ from fightprob.eval import method as mv
 from fightprob.eval import rounds as rnd
 from fightprob.feed.watch import feed_client
 from fightprob.markets.kalshi import KalshiPublic
-from fightprob.markets.tape import trades_frame
+from fightprob.markets.tape import load_markets, load_trades, trades_frame
 from fightprob.models.winner import WinnerModels, fit_models
+from fightprob.paper import replay
 from fightprob.paper.live import (
     CAP,
+    CHECKPOINTS,
     GAP,
+    ORDERS,
     Recording,
     Sources,
     Trader,
     card,
+    chances,
     contracts,
+    fight_frame,
+    round_rows,
 )
+from fightprob.paper.settle import load_run, settle, summary, timing
 
 Json = dict[str, Any]
 
@@ -41,6 +48,8 @@ DEFAULT_KALSHI = Path("data/kalshi")
 DEFAULT_RAW = Path("data/raw")
 WINNER_SERIES = "KXUFCFIGHT"
 PROP_SERIES = (mv.SERIES, dist.SERIES, rnd.SERIES)
+RUN_FILES = (CHECKPOINTS, ORDERS, "settled.csv")
+
 PAPER_ONLY = (
     "Paper trading: every order is a line in a file. Kalshi is read through its public, "
     "account-free API, which cannot place orders."
@@ -199,6 +208,125 @@ def _live(args: argparse.Namespace) -> int:
     return 0
 
 
+def _rehearse(args: argparse.Namespace) -> int:
+    event = replay.load_gz(args.raw / "ufc_live" / "events" / f"{args.event}.json.gz")
+    delay = timedelta(seconds=args.delay)
+    out = args.out / f"rehearsal-event-{args.event}"
+    for name in RUN_FILES:  # a rehearsal starts afresh; the model is kept
+        (out / name).unlink(missing_ok=True)
+    first, last = replay.write_recording(event, out / "recording", delay)
+    fights = card(event)
+    event_date = fights["event_date"][0]
+    print(
+        f"{event.get('Name')} ({event_date}): {fights.height} fights; entries appear "
+        f"{args.delay:g} s after their timestamps; books are the purchases of the next 30 s"
+    )
+
+    near = (pl.col("event_date") - event_date).dt.total_days().abs() <= 2
+    winners = replay.winner_listings(load_markets(args.kalshi, WINNER_SERIES)).filter(near)
+    markets = {
+        s: load_markets(args.kalshi, s).select("ticker", "event_ticker") for s in PROP_SERIES
+    }
+    links, offered = contracts(fights, winners, markets)
+    _show_contracts(fights, links, offered)
+    models = frozen_models(args.processed, fit_cutoff(event_date), out / "models.pkl")
+
+    winner_tickers = [*links["ticker_a"], *links["ticker_b"]]
+    winner_trades = load_trades(args.kalshi, WINNER_SERIES).filter(
+        pl.col("ticker").is_in(winner_tickers)
+    )
+    prop_trades = pl.concat(
+        [
+            load_trades(args.kalshi, s).filter(pl.col("ticker").is_in(offered["ticker"]))
+            for s in PROP_SERIES
+        ]
+    )
+    clock = replay.Clock(first - timedelta(minutes=1))
+    sources = Sources(
+        replay.fight_pages(event, args.raw / "ufc_live" / "fights", clock),
+        replay.tape_books(prop_trades, clock),
+        replay.tape_trades(winner_trades),
+    )
+    trader = Trader(
+        Recording(out / "recording"), fights, links, offered, models, sources, out,
+        gap=args.gap, cap=args.cap, log=print if args.verbose else lambda _: None,
+    )  # fmt: skip
+    while clock.now <= last + timedelta(minutes=10) and not trader.step(clock.now):
+        clock.now += timedelta(seconds=1)
+
+    _, checkpoints = load_run(out)
+    print(timing(checkpoints).group_by("status").len().sort("status"))
+    _report(out, _local_results(args.kalshi))
+    _same_model(models, fights, args)
+    return 0
+
+
+def _same_model(models: WinnerModels, fights: pl.DataFrame, args: argparse.Namespace) -> None:
+    """The model on the feed's statistics against the model on the official ones."""
+    live = pl.read_parquet(args.processed / "live_fights.parquet").drop_nulls("fight_id")
+    official = pl.read_parquet(args.processed / "rounds.parquet")
+    known = pl.read_parquet(args.processed / "fights.parquet")
+    biggest, compared = 0.0, 0
+    for fight in fights.iter_rows(named=True):
+        match = live.filter(pl.col("live_fight_id") == fight["live_fight_id"])
+        page_path = args.raw / "ufc_live" / "fights" / f"{fight['live_fight_id']}.json.gz"
+        if match.height == 0 or not page_path.exists():
+            continue
+        fight_id = match["fight_id"][0]
+        row = known.filter(pl.col("fight_id") == fight_id)
+        if row.height == 0 or not match["a_is_red"][0]:
+            continue
+        prior = row["prior"][0]
+        if prior is None:
+            continue  # the model needs a pre-fight price
+        frame = fight_frame(fight_id, fight["event_date"], fight["scheduled_rounds"], prior)
+        feed = round_rows(replay.load_gz(page_path), fight_id, fight["a_id"])
+        mine = chances(models, frame, feed)
+        theirs = chances(models, frame, official.filter(pl.col("fight_id") == fight_id))
+        both = mine.join(theirs, on="after_round", suffix="_official")
+        for name in ("p_sim", "p_distance", "decision_a", "decision_b"):
+            gap = both.select((pl.col(name) - pl.col(f"{name}_official")).abs().max()).item()
+            biggest = max(biggest, gap or 0.0)
+        compared += both.height
+    print(f"model on the feed's statistics against the official ones: {compared} round breaks, "
+          f"largest difference {biggest:.2e}")  # fmt: skip
+
+
+def _local_results(kalshi_dir: Path) -> pl.DataFrame:
+    parts = [load_markets(kalshi_dir, s).select("ticker", "result") for s in PROP_SERIES]
+    return pl.concat(parts).filter(pl.col("result").is_in(["yes", "no"]))
+
+
+def _report(folder: Path, results: pl.DataFrame) -> pl.DataFrame:
+    orders, checkpoints = load_run(folder)
+    settled = settle(orders, results)
+    settled.write_csv(folder / "settled.csv")
+    with pl.Config(tbl_rows=40, tbl_cols=-1, tbl_width_chars=200, float_precision=2):
+        print("\nround breaks:")
+        print(timing(checkpoints))
+        print("\nbuys:")
+        print(
+            settled.filter(pl.col("contracts") > 0).select(
+                "fight_id",
+                "after_round",
+                "rule",
+                "fighter",
+                "k",
+                "model",
+                "best_ask",
+                "contracts",
+                "paid",
+                "fee",
+                "result",
+                "pnl",
+            )  # fmt: skip
+        )
+        print("\nby rule:")
+        print(summary(settled))
+    print(f"written: {folder / 'settled.csv'}")
+    return settled
+
+
 def add_commands(groups: Any) -> None:
     paper = groups.add_parser("paper", help="paper trading on the model during a card (simulated)")
     commands = paper.add_subparsers(dest="command", required=True)
@@ -222,3 +350,19 @@ def add_commands(groups: Any) -> None:
     )
     live.add_argument("--cap", type=float, default=CAP, help="dollars per contract per round break")
     live.set_defaults(func=_live)
+
+    rehearse = commands.add_parser(
+        "rehearse", help="run the paper trader on a past card from saved data"
+    )
+    rehearse.add_argument(
+        "--event", type=int, required=True, help="the feed's event id (1344: 10 Oct)"
+    )
+    rehearse.add_argument("--delay", type=float, default=10.0, help="seconds the feed posts late")
+    rehearse.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    rehearse.add_argument("--raw", type=Path, default=DEFAULT_RAW)
+    rehearse.add_argument("--kalshi", type=Path, default=DEFAULT_KALSHI)
+    rehearse.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED)
+    rehearse.add_argument("--gap", type=float, default=GAP)
+    rehearse.add_argument("--cap", type=float, default=CAP)
+    rehearse.add_argument("--verbose", action="store_true", help="print every round break")
+    rehearse.set_defaults(func=_rehearse)

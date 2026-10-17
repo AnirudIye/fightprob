@@ -109,11 +109,19 @@ class KalshiPublic:
                 merged[market["ticker"]] = market
         return list(merged.values())
 
-    def trades(self, ticker: str) -> Iterator[Json]:
-        """Every public trade of a market, from the live and historical tiers."""
+    def trades(
+        self, ticker: str, min_ts: int | None = None, max_ts: int | None = None
+    ) -> Iterator[Json]:
+        """Every public trade of a market, from the live and historical tiers, optionally
+        only those between two Unix times."""
+        params: dict[str, str | int] = {"ticker": ticker}
+        if min_ts is not None:
+            params["min_ts"] = min_ts
+        if max_ts is not None:
+            params["max_ts"] = max_ts
         seen: set[str] = set()
         for path in ("/historical/trades", "/markets/trades"):
-            for trade in self._pages(path, "trades", {"ticker": ticker}):
+            for trade in self._pages(path, "trades", params):
                 if trade["trade_id"] not in seen:
                     seen.add(trade["trade_id"])
                     yield trade

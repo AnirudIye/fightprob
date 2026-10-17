@@ -156,6 +156,166 @@ def test_the_recording_reveals_entries_only_once_they_are_seen(tmp_path: Path) -
     assert recording.fight(13300)["over"]  # round 2 ended with 3:10 left: a finish
 
 
+def _trader(
+    tmp_path: Path, pages: list[dict[str, object] | None], monkeypatch: pytest.MonkeyPatch
+) -> live.Trader:
+    _recording(
+        tmp_path / "rec",
+        [("round_start", 1, BELL - timedelta(minutes=5), "5:00"), ("round_end", 1, BELL, "0:00")],
+    )
+    fights = pl.DataFrame(
+        {
+            "fight_id": ["13300"],
+            "live_fight_id": [13300],
+            "event_date": [date(2026, 10, 17)],
+            "fighter_a": ["Red"],
+            "fighter_b": ["Blue"],
+            "a_id": [1],
+            "b_id": [2],
+            "scheduled_rounds": [3],
+        },
+    )
+    links = pl.DataFrame(
+        {
+            "fight_id": ["13300"],
+            "event_ticker": ["E"],
+            "ticker_a": ["A"],
+            "ticker_b": ["B"],
+            "match": ["full_name"],
+            "close_ts": [None],
+        }
+    )
+    offered = pl.DataFrame(
+        {
+            "fight_id": ["13300"],
+            "rule": ["distance"],
+            "ticker": ["DIST"],
+            "side": ["yes"],
+            "fighter": [None],
+            "k": [None],
+        },
+        schema_overrides={"fighter": pl.String, "k": pl.Int32},
+    )
+    model = pl.DataFrame(
+        {
+            "fight_id": ["13300"],
+            "after_round": [1],
+            "p_sim": [0.6],
+            "p_distance": [0.7],
+            "p_decision": [0.5],
+            "decision_a": [0.35],
+            "decision_b": [0.35],
+            "ends_before_3": [0.3],
+        }
+    )
+    monkeypatch.setattr(live, "chances", lambda models, fight, rounds: model)
+    queue = list(pages)
+    books = {"orderbook_fp": {"no_dollars": [["0.50", "1000"]]}}  # yes asks at 0.50
+    sources = live.Sources(
+        fight=lambda _: queue.pop(0) if queue else None,
+        book=lambda _: books,
+        trades=lambda tickers, start, end: pl.DataFrame(),
+    )
+    return live.Trader(
+        live.Recording(tmp_path / "rec"),
+        fights,
+        links,
+        offered,
+        None,  # type: ignore[arg-type]
+        sources,
+        tmp_path / "out",
+        log=lambda _: None,
+    )
+
+
+def test_the_trader_waits_for_the_statistics_and_buys_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(live.Trader, "_prior", lambda self, fight_id, first_bell: 0.55)
+    trader = _trader(tmp_path, [_page(0), _page(1)], monkeypatch)
+    trader.step(BELL + timedelta(seconds=29))
+    assert not (tmp_path / "out" / live.ORDERS).exists()  # not yet 30 s after the bell
+    trader.step(BELL + timedelta(seconds=30))  # the page has no round 1 yet: try again
+    trader.step(BELL + timedelta(seconds=31))  # before the retry is due
+    trader.step(BELL + timedelta(seconds=33))
+    (order,) = live.read_lines(tmp_path / "out" / live.ORDERS)
+    assert order["rule"] == "distance" and order["paid"] == pytest.approx(500.0, abs=0.01)
+    (checkpoint,) = live.read_lines(tmp_path / "out" / live.CHECKPOINTS)
+    assert checkpoint["status"] == "traded" and checkpoint["prior"] == 0.55
+    trader.step(BELL + timedelta(seconds=40))
+    assert len(live.read_lines(tmp_path / "out" / live.ORDERS)) == 1  # once per break
+
+
+def test_statistics_not_posted_in_the_break_are_given_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(live.Trader, "_prior", lambda self, fight_id, first_bell: 0.5)
+    trader = _trader(tmp_path, [_page(0)] * 30, monkeypatch)
+    for seconds in range(30, 60):
+        trader.step(BELL + timedelta(seconds=seconds))
+    (checkpoint,) = live.read_lines(tmp_path / "out" / live.CHECKPOINTS)
+    assert checkpoint["status"] == "statistics late"
+    assert not (tmp_path / "out" / live.ORDERS).exists()
+
+
+def test_a_page_with_a_result_is_never_traded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(live.Trader, "_prior", lambda self, fight_id, first_bell: 0.5)
+    trader = _trader(tmp_path, [{**_page(1), "Result": {"Method": "KO/TKO"}}], monkeypatch)
+    trader.step(BELL + timedelta(seconds=30))
+    assert trader.done[("13300", 1)] == "fight over"
+    assert not (tmp_path / "out" / live.ORDERS).exists()
+
+
+def test_a_fight_without_a_pre_fight_price_is_not_traded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(live.Trader, "_prior", lambda self, fight_id, first_bell: None)
+    trader = _trader(tmp_path, [_page(1)], monkeypatch)
+    trader.step(BELL + timedelta(seconds=30))
+    (checkpoint,) = live.read_lines(tmp_path / "out" / live.CHECKPOINTS)
+    assert checkpoint["status"] == "no pre-fight price"
+    assert not (tmp_path / "out" / live.ORDERS).exists()
+
+
+def test_a_fight_with_no_kalshi_contracts_is_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_price(self: live.Trader, fight_id: str, first_bell: datetime) -> float:
+        raise AssertionError("never asked")
+
+    monkeypatch.setattr(live.Trader, "_prior", no_price)
+    trader = _trader(tmp_path, [_page(1)], monkeypatch)
+    trader.offered = trader.offered.clear()
+    trader.__post_init__()
+    trader.step(BELL + timedelta(seconds=30))
+    assert trader.done == {} and not (tmp_path / "out" / live.CHECKPOINTS).exists()
+
+
+def test_an_error_at_one_break_is_logged_and_the_card_goes_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(live.Trader, "_prior", lambda self, fight_id, first_bell: 0.5)
+    trader = _trader(tmp_path, [_page(1)], monkeypatch)
+
+    def broken(models: object, fight: object, rounds: object) -> pl.DataFrame:
+        raise ValueError("model failed")
+
+    monkeypatch.setattr(live, "chances", broken)
+    trader.step(BELL + timedelta(seconds=30))  # does not raise
+    (checkpoint,) = live.read_lines(tmp_path / "out" / live.CHECKPOINTS)
+    assert checkpoint["status"] == "error" and "model failed" in checkpoint["error"]
+
+
+def test_a_price_from_both_fighters_markets() -> None:
+    trades = pl.DataFrame(
+        {"ticker": ["A", "B"], "yes_price_e4": [6000, 3000], "count_e2": [100, 300]}
+    )
+    assert live.price_of_a(trades, "B") == pytest.approx((0.6 * 1 + 0.7 * 3) / 4)
+    assert live.price_of_a(trades.clear(), "B") is None
+
+
 def test_the_model_is_not_run_without_a_pre_fight_price_or_a_round() -> None:
     frame = live.fight_frame("f1", date(2026, 10, 17), 3, None)
     rounds = live.round_rows(_page(1), "f1", a_id=1)

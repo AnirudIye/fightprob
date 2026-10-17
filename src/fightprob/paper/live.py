@@ -26,8 +26,9 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
-from datetime import date, datetime
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -40,7 +41,7 @@ from fightprob.eval import rounds as rnd
 from fightprob.eval.checkpoints import STAT_COLUMNS
 from fightprob.markets.books import Level, kalshi_buy_ladder
 from fightprob.markets.fees import TAKER_RATE_E4, quadratic_fee_e4
-from fightprob.markets.prior import link_kalshi
+from fightprob.markets.prior import link_kalshi, prefight_prices
 from fightprob.markets.units import COUNT_SCALE, PRICE_SCALE
 from fightprob.models.winner import WinnerModels, predict
 
@@ -48,6 +49,17 @@ Json = dict[str, Any]
 
 GAP = 0.10
 CAP = 500.0
+AFTER_BELL = timedelta(seconds=30)
+# The break is a minute long: statistics not posted by then are too late to act on.
+STATS_DEADLINE = timedelta(seconds=55)
+RETRY = timedelta(seconds=3)
+# A round break first noticed this long after its bell (a late start) is skipped.
+TOO_LATE = timedelta(seconds=90)
+
+CHECKPOINTS = "checkpoints.jsonl"
+ORDERS = "orders.jsonl"
+
+# The feed's name for each statistic the model reads; strike locations are significant ones.
 FEED_STATS = {
     "kd": "Knockdowns",
     "sig_landed": "SigStrikesLanded",
@@ -95,9 +107,30 @@ def read_lines(path: Path) -> list[Json]:
     return rows
 
 
+def _json(value: object) -> str:
+    return value.isoformat() if isinstance(value, datetime | date) else str(value)
+
+
+def finished(page: Json) -> bool:
+    """Whether a fight's live page already shows a result."""
+    result = page.get("Result") or {}
+    return page.get("Status") == "Final" or bool(result.get("Method") or result.get("EndingRound"))
+
+
 def _name(fighter: Json) -> str:
     name = fighter.get("Name") or {}
     return " ".join(part for part in (name.get("FirstName"), name.get("LastName")) if part)
+
+
+def price_of_a(trades: pl.DataFrame, ticker_b: str) -> float | None:
+    """Volume-weighted price of fighter A from winner-market trades; a trade in B's market at
+    p is one on A at 1 - p."""
+    if trades.height == 0:
+        return None
+    price = pl.col("yes_price_e4") / PRICE_SCALE
+    flipped = pl.when(pl.col("ticker") == ticker_b).then(1 - price).otherwise(price)
+    value = trades.select((flipped * pl.col("count_e2")).sum() / pl.col("count_e2").sum()).item()
+    return None if value is None else float(value)
 
 
 def card(event: Json) -> pl.DataFrame:
@@ -395,3 +428,189 @@ class Recording:
         state = {"bells": bells, "first_bell": min(starts) if starts else None, "over": over}
         self._cache[live_fight_id] = state
         return state
+
+
+@dataclass
+class Sources:
+    """Where the trader reads from: the fight's live page by feed id, a market's order book
+    by ticker, and the winner market's trades between two times (for the pre-fight price)."""
+
+    fight: Callable[[int], Json | None]
+    book: Callable[[str], Json]
+    trades: Callable[[list[str], datetime, datetime], pl.DataFrame]
+
+
+@dataclass
+class Trader:
+    recording: Recording
+    fights: pl.DataFrame
+    links: pl.DataFrame
+    offered: pl.DataFrame
+    models: WinnerModels
+    sources: Sources
+    out: Path
+    gap: float = GAP
+    cap: float = CAP
+    log: Callable[[str], None] = print
+    priors: dict[str, float | None] = field(default_factory=dict)
+    done: dict[tuple[str, int], str] = field(default_factory=dict)
+    retry_at: dict[tuple[str, int], datetime] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.out.mkdir(parents=True, exist_ok=True)
+        self._traded_fights = set(self.offered["fight_id"].to_list())
+        for row in read_lines(self.out / CHECKPOINTS):  # a restart carries on
+            self.done[(row["fight_id"], row["after_round"])] = row["status"]
+            if row.get("prior") is not None:
+                self.priors[row["fight_id"]] = row["prior"]
+
+    def _write(self, name: str, rows: list[Json]) -> None:
+        with (self.out / name).open("a", encoding="utf-8") as handle:
+            for row in rows:
+                handle.write(json.dumps(row, default=_json, separators=(",", ":")) + "\n")
+
+    def _prior(self, fight_id: str, first_bell: datetime) -> float | None:
+        """The red corner's Kalshi price, volume-weighted over the hour before five minutes
+        ahead of the first bell, as the backtests read it (`prefight_prices`); over the day
+        before that if the hour had no trades."""
+        link = self.links.filter(pl.col("fight_id") == fight_id)
+        if link.height == 0:
+            return None
+        cutoff = first_bell - timedelta(minutes=5)
+        ticker_a, ticker_b = link["ticker_a"][0], link["ticker_b"][0]
+        bell = pl.DataFrame(
+            {"fight_id": [fight_id], "round": [1], "start_ts": [first_bell]},
+            schema={"fight_id": pl.String, "round": pl.Int32, "start_ts": pl.Datetime("us", "UTC")},
+        )
+        hour = self.sources.trades([ticker_a, ticker_b], cutoff - timedelta(hours=1), cutoff)
+        price = prefight_prices(link, bell, hour)["kalshi_prior_a"][0] if hour.height else None
+        if price is None:
+            day = self.sources.trades([ticker_a, ticker_b], cutoff - timedelta(hours=24), cutoff)
+            price = price_of_a(day, ticker_b)
+        return None if price is None else float(price)
+
+    def step(self, now: datetime) -> bool:
+        """Act on every round break that is due. True once the card is final and nothing
+        is left to do."""
+        self.recording.update(now)
+        waiting = False
+        for fight in self.fights.iter_rows(named=True):
+            key_id = fight["fight_id"]
+            if key_id not in self._traded_fights:
+                continue  # no Kalshi contracts: nothing to trade
+            state = self.recording.fight(fight["live_fight_id"])
+            if key_id not in self.priors and state["first_bell"] is not None:
+                try:
+                    self.priors[key_id] = self._prior(key_id, state["first_bell"])
+                except Exception as error:  # a failed read leaves the fight untraded, not the card
+                    self.log(
+                        f"{fight['fighter_a']} vs {fight['fighter_b']}: pre-fight price: {error!r}"
+                    )
+                    self.priors[key_id] = None
+                shown = self.priors[key_id]
+                self.log(
+                    f"{fight['fighter_a']} vs {fight['fighter_b']}: first bell; pre-fight "
+                    + (
+                        "price unknown"
+                        if shown is None
+                        else f"price {shown:.2f} for the red corner"
+                    )
+                )
+            for number, bell in sorted(state["bells"].items()):
+                key = (key_id, number)
+                if key in self.done or bell is None or now < bell + AFTER_BELL:
+                    waiting = waiting or key not in self.done
+                    continue
+                try:
+                    status = self._checkpoint(fight, number, bell, state["over"], now)
+                except Exception as error:  # one bad round break must not stop the card
+                    self.log(f"{fight['fighter_a']} vs {fight['fighter_b']} R{number}: {error!r}")
+                    failed = {"fight_id": key_id, "after_round": number, "bell_ts": bell,
+                              "acted_ts": now, "fighter_a": fight["fighter_a"],
+                              "fighter_b": fight["fighter_b"], "status": "error",
+                              "error": repr(error)}  # fmt: skip
+                    self._write(CHECKPOINTS, [failed])
+                    status = "error"
+                if status is None:
+                    waiting = True
+                else:
+                    self.done[key] = status
+        return self.recording.final(now) and not waiting
+
+    def _checkpoint(
+        self, fight: Json, number: int, bell: datetime, over: bool, now: datetime
+    ) -> str | None:
+        """Act on one round break; None means come back later."""
+        key = (fight["fight_id"], number)
+        base: Json = {
+            "fight_id": fight["fight_id"], "after_round": number, "bell_ts": bell,
+            "acted_ts": now, "fighter_a": fight["fighter_a"], "fighter_b": fight["fighter_b"],
+            "prior": self.priors.get(fight["fight_id"]),
+        }  # fmt: skip
+        if over or number >= fight["scheduled_rounds"]:
+            return "fight over" if over else "last round"
+        if base["prior"] is None:
+            self._write(CHECKPOINTS, [{**base, "status": "no pre-fight price"}])
+            return "no pre-fight price"
+        if key not in self.retry_at and now - bell > TOO_LATE:
+            self._write(CHECKPOINTS, [{**base, "status": "missed"}])
+            return "missed"
+        if key in self.retry_at and now < self.retry_at[key]:
+            return None
+        page = self.sources.fight(fight["live_fight_id"]) or {}
+        if finished(page):
+            return "fight over"
+        rounds = round_rows(page, fight["fight_id"], fight["a_id"])
+        rounds = rounds.filter(pl.col("round") <= number)
+        if not all(has_round(rounds, r) for r in range(1, number + 1)):
+            if now - bell < STATS_DEADLINE:
+                self.retry_at[key] = now + RETRY
+                return None
+            self._write(CHECKPOINTS, [{**base, "status": "statistics late"}])
+            self.log(f"{fight['fighter_a']} vs {fight['fighter_b']} R{number}: statistics late")
+            return "statistics late"
+        frame = fight_frame(
+            fight["fight_id"], fight["event_date"], fight["scheduled_rounds"], base["prior"]
+        )
+        chance = chances(self.models, frame, rounds)
+        chance = chance.filter(pl.col("after_round") == number) if chance.height else chance
+        if chance.height == 0:
+            self._write(CHECKPOINTS, [{**base, "status": "no model output"}])
+            return "no model output"
+        row = chance.row(0, named=True)
+        offered = self.offered.filter(pl.col("fight_id") == fight["fight_id"]).to_dicts()
+        books = {}
+        for contract in offered:
+            if contract["rule"] != "lasts" or contract["k"] >= number + 2:
+                books[contract["ticker"]] = self.sources.book(contract["ticker"])
+        orders = decide(row, number, offered, books, gap=self.gap, cap=self.cap)
+        stamped = [{**order, "acted_ts": now, "bell_ts": bell} for order in orders]
+        self._write(ORDERS, stamped)
+        statistics = rounds.filter(pl.col("round") == number).to_dicts()
+        model = {name: row[name] for name in row if name not in ("fight_id", "after_round")}
+        self._write(
+            CHECKPOINTS,
+            [{**base, "status": "traded", "model": model, "statistics": statistics,
+              "contracts": len(orders), "bought": sum(o["contracts"] > 0 for o in orders)}],
+        )  # fmt: skip
+        self._report(fight, number, row, orders, now - bell)
+        return "traded"
+
+    def _report(
+        self, fight: Json, number: int, row: Json, orders: list[Json], after: timedelta
+    ) -> None:
+        self.log(
+            f"{fight['fighter_a']} vs {fight['fighter_b']} after R{number} "
+            f"(+{after.total_seconds():.0f} s): red wins {row['p_sim']:.2f}, distance "
+            f"{row['p_distance']:.2f}"
+        )
+        for order in orders:
+            what = order["rule"] + (f" {order['fighter']}" if order["fighter"] else "")
+            what += f" k={order['k']}" if order["k"] else ""
+            ask = "no ask" if order["best_ask"] is None else f"ask {order['best_ask']:.2f}"
+            bought = (
+                f"BUY {order['contracts']:.0f} for ${order['paid']:.0f}"
+                if order["contracts"] > 0
+                else "-"
+            )
+            self.log(f"    {what:16} model {order['model']:.2f}  {ask:9}  {bought}")

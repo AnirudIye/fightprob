@@ -32,11 +32,13 @@ from typing import Any
 import polars as pl
 
 from fightprob.data.names import pair_key
+from fightprob.eval import distance as dist
 from fightprob.eval import method as mv
 from fightprob.eval import rounds as rnd
 from fightprob.eval.checkpoints import STAT_COLUMNS
 from fightprob.markets.books import Level, kalshi_buy_ladder
 from fightprob.markets.fees import TAKER_RATE_E4, quadratic_fee_e4
+from fightprob.markets.prior import link_kalshi
 from fightprob.markets.units import COUNT_SCALE, PRICE_SCALE
 from fightprob.models.winner import WinnerModels, predict
 
@@ -107,6 +109,59 @@ def card(event: Json) -> pl.DataFrame:
         "scheduled_rounds": pl.Int32, "pair_key": pl.String,
     }  # fmt: skip
     return pl.DataFrame(rows, schema=schema)
+
+
+def contracts(
+    fights: pl.DataFrame, winners: pl.DataFrame, markets: dict[str, pl.DataFrame]
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """The card's Kalshi winner markets (`link_kalshi`, ticker_a being the red corner's) and
+    the contracts the rules trade: `fight_id`, `rule`, `ticker`, `side`, `fighter`, `k`.
+
+    `winners` lists the winner events (`event_ticker`, `event_date`, `fighter_a`,
+    `fighter_b`, `ticker_a`, `ticker_b`, `close_ts`); `markets` maps each prop series to
+    its markets (`ticker`, `event_ticker`)."""
+    links = link_kalshi(fights, winners)
+    schema = {"fight_id": pl.String, "rule": pl.String, "ticker": pl.String, "side": pl.String,
+              "fighter": pl.String, "k": pl.Int32}  # fmt: skip
+    parts = [pl.DataFrame(schema=schema)]
+    if mv.SERIES in markets:
+        decisions = mv.link_markets(markets[mv.SERIES], links).filter(
+            pl.col("method") == "decision"
+        )
+        parts.append(
+            decisions.select(
+                "fight_id",
+                "ticker",
+                "fighter",
+                rule=pl.lit("decision"),
+                side=pl.lit("yes"),
+                k=pl.lit(None, dtype=pl.Int32),
+            )  # fmt: skip
+        )
+    if dist.SERIES in markets:
+        parts.append(
+            dist.link_markets(markets[dist.SERIES], links).select(
+                "fight_id",
+                "ticker",
+                rule=pl.lit("distance"),
+                side=pl.lit("yes"),
+                fighter=pl.lit(None, dtype=pl.String),
+                k=pl.lit(None, dtype=pl.Int32),
+            )  # fmt: skip
+        )
+    if rnd.SERIES in markets:
+        parts.append(
+            rnd.link_markets(markets[rnd.SERIES], links).select(
+                "fight_id",
+                "ticker",
+                "k",
+                rule=pl.lit("lasts"),
+                side=pl.lit("no"),
+                fighter=pl.lit(None, dtype=pl.String),
+            )  # fmt: skip
+        )
+    table = pl.concat([part.select(list(schema)) for part in parts], how="vertical_relaxed")
+    return links, table.sort("fight_id", "rule", "fighter", "k", nulls_last=True)
 
 
 def round_rows(fight: Json, fight_id: str, a_id: int) -> pl.DataFrame:

@@ -52,6 +52,7 @@ from fightprob.markets.polymarket import PolymarketPublic
 from fightprob.markets.tape import backfill_series, load_markets, load_trades, reconcile_volume
 from fightprob.markets.units import COUNT_SCALE
 from fightprob.models.winner import BASE_COLUMNS, refit_starts, walk_forward
+from fightprob.paper.cli import add_commands as add_paper_commands
 
 DEFAULT_KALSHI_DIR = Path("data/kalshi")
 DEFAULT_POLYMARKET_DIR = Path("data/polymarket")
@@ -2169,6 +2170,7 @@ def main(argv: list[str] | None = None) -> int:
 
     add_edge_commands(groups)
     add_feed_commands(groups)
+    add_paper_commands(groups)
 
     args = parser.parse_args(argv)
     result: int = args.func(args)

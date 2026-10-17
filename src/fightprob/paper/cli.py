@@ -1,0 +1,224 @@
+"""`fightprob paper ...`: paper trading on the model during a card, a rehearsal on a past
+card, and settling a run. Simulated orders only: nothing here can place a real one."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import pickle
+import time
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+import polars as pl
+
+from fightprob.edge.venues import kalshi_open_fights
+from fightprob.eval import distance as dist
+from fightprob.eval import method as mv
+from fightprob.eval import rounds as rnd
+from fightprob.feed.watch import feed_client
+from fightprob.markets.kalshi import KalshiPublic
+from fightprob.markets.tape import trades_frame
+from fightprob.models.winner import WinnerModels, fit_models
+from fightprob.paper.live import (
+    CAP,
+    GAP,
+    Recording,
+    Sources,
+    Trader,
+    card,
+    contracts,
+)
+
+Json = dict[str, Any]
+
+DEFAULT_RECORDINGS = Path("data/feed_watch")
+DEFAULT_OUT = Path("data/paper")
+DEFAULT_PROCESSED = Path("data/processed")
+DEFAULT_KALSHI = Path("data/kalshi")
+DEFAULT_RAW = Path("data/raw")
+WINNER_SERIES = "KXUFCFIGHT"
+PROP_SERIES = (mv.SERIES, dist.SERIES, rnd.SERIES)
+PAPER_ONLY = (
+    "Paper trading: every order is a line in a file. Kalshi is read through its public, "
+    "account-free API, which cannot place orders."
+)
+
+
+def fit_cutoff(event_date: date) -> date:
+    """The model is fitted on fights before the day before the card: the card's date here is
+    its first segment's date in UTC, a day after its local date when it starts after midnight
+    UTC, and its own fights must not be in the fit."""
+    return event_date - timedelta(days=1)
+
+
+def frozen_models(processed: Path, before: date, cache: Path) -> WinnerModels:
+    """The model fitted on every fight before `before`, kept in `cache` so a restart uses
+    the same one."""
+    if cache.exists():
+        with cache.open("rb") as handle:
+            models: WinnerModels = pickle.load(handle)  # written by this function only
+        return models
+    fights = pl.read_parquet(processed / "fights.parquet")
+    rounds = pl.read_parquet(processed / "rounds.parquet")
+    judges = pl.read_parquet(processed / "judge_rounds.parquet")
+    models = fit_models(fights, rounds, judges, before)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    with cache.open("wb") as handle:
+        pickle.dump(models, handle)
+    return models
+
+
+def _show_contracts(fights: pl.DataFrame, links: pl.DataFrame, offered: pl.DataFrame) -> None:
+    counts = (
+        offered.group_by("fight_id", "rule").len().pivot(on="rule", index="fight_id", values="len")
+    )
+    table = (
+        fights.select("fight_id", "fighter_a", "fighter_b", "scheduled_rounds")
+        .join(links.select("fight_id", "event_ticker"), on="fight_id", how="left")
+        .join(counts, on="fight_id", how="left")
+    )
+    with pl.Config(tbl_rows=30, tbl_cols=-1, tbl_width_chars=200, fmt_str_lengths=40):
+        print(table.drop("fight_id"))
+    missing = table.filter(pl.col("event_ticker").is_null())
+    if missing.height:
+        print(f"{missing.height} fights have no Kalshi winner market and will not be traded")
+
+
+def _open_markets(kalshi: KalshiPublic, series: str) -> pl.DataFrame:
+    rows = [
+        {"ticker": m["ticker"], "event_ticker": event["event_ticker"]}
+        for event in kalshi.open_events(series)
+        for m in event.get("markets") or []
+        if m.get("status") == "active"
+    ]
+    return pl.DataFrame(rows, schema={"ticker": pl.String, "event_ticker": pl.String})
+
+
+def live_page(client: httpx.Client, live_fight_id: int) -> Json | None:
+    """A fight's page in UFC's live feed (its round statistics), or None if it can't be read."""
+    try:
+        response = client.get(f"/fight/live/{live_fight_id}.json")
+    except httpx.TransportError:
+        return None
+    if response.status_code != 200:
+        return None
+    try:
+        detail = response.json().get("LiveFightDetail")
+    except ValueError:
+        return None
+    return detail if isinstance(detail, dict) else None
+
+
+def _newest_recording(root: Path) -> Path | None:
+    folders = sorted(root.glob("*/event-*"), key=lambda path: path.stat().st_mtime)
+    return folders[-1] if folders else None
+
+
+def _kalshi_contracts(
+    kalshi: KalshiPublic, fights: pl.DataFrame
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    winners = pl.DataFrame(
+        [vars(f) | {"close_ts": None} for f in kalshi_open_fights(kalshi)],
+        schema={"event_ticker": pl.String, "event_date": pl.Date, "fighter_a": pl.String,
+                "fighter_b": pl.String, "ticker_a": pl.String, "ticker_b": pl.String,
+                "close_ts": pl.Datetime("us", "UTC")},
+    )  # fmt: skip
+    markets = {series: _open_markets(kalshi, series) for series in PROP_SERIES}
+    return contracts(fights, winners, markets)
+
+
+def _live(args: argparse.Namespace) -> int:
+    print(PAPER_ONLY)
+    folder = args.recording
+    waited = 0
+    while folder is None or not (folder / "event.json").exists():
+        folder = args.recording or _newest_recording(args.root)
+        if folder is not None and (folder / "event.json").exists():
+            break
+        if waited == 0:
+            print(f"waiting for `fightprob feed watch` to start a recording under {args.root} ...")
+        time.sleep(5)
+        waited += 5
+    event = json.loads((folder / "event.json").read_text(encoding="utf-8"))
+    fights = card(event)
+    print(f"recording {folder}: {event.get('Name')}, {fights.height} fights")
+
+    kalshi = KalshiPublic()
+    links, offered = _kalshi_contracts(kalshi, fights)
+    _show_contracts(fights, links, offered)
+
+    event_date = fights["event_date"][0]
+    out = args.out / f"{event_date}-event-{event.get('EventId')}"
+    before = args.before or fit_cutoff(event_date)
+    print(f"the model fitted on fights before {before} (kept in {out / 'models.pkl'})")
+    models = frozen_models(args.processed, before, out / "models.pkl")
+    meta = {"event": event.get("Name"), "event_id": event.get("EventId"), "recording": str(folder),
+            "gap": args.gap, "cap": args.cap, "fit_before": str(before),
+            "started": datetime.now(UTC).isoformat()}  # fmt: skip
+    (out / "meta.json").write_text(json.dumps(meta, indent=1))
+    links.write_csv(out / "links.csv")
+    offered.write_csv(out / "contracts.csv")
+
+    client = feed_client()
+
+    def page(live_fight_id: int) -> Json | None:
+        return live_page(client, live_fight_id)
+
+    def book(ticker: str) -> Json:
+        try:
+            return kalshi.orderbook(ticker)
+        except httpx.HTTPError:
+            return {}
+
+    def trades(tickers: list[str], start: datetime, end: datetime) -> pl.DataFrame:
+        raw = [
+            t for ticker in tickers
+            for t in kalshi.trades(ticker, int(start.timestamp()), int(end.timestamp()) + 1)
+        ]  # fmt: skip
+        found = trades_frame(raw)
+        return found.filter((pl.col("created_ts") > start) & (pl.col("created_ts") <= end))
+
+    trader = Trader(
+        Recording(folder), fights, links, offered, models, Sources(page, book, trades), out,
+        gap=args.gap, cap=args.cap,
+    )  # fmt: skip
+    print(f"trading on paper into {out}; Ctrl-C stops it, and running it again carries on")
+    try:
+        while not trader.step(datetime.now(UTC)):
+            time.sleep(1.0)
+        print("the card is final")
+    except KeyboardInterrupt:
+        print("stopped by hand")
+    finally:
+        client.close()
+        kalshi.close()
+    print(f"after the card: uv run fightprob paper settle --folder {out}")
+    return 0
+
+
+def add_commands(groups: Any) -> None:
+    paper = groups.add_parser("paper", help="paper trading on the model during a card (simulated)")
+    commands = paper.add_subparsers(dest="command", required=True)
+
+    live = commands.add_parser(
+        "live",
+        help="during a card: act on each round break from the recorder's log (simulated orders)",
+        description=(
+            f"{PAPER_ONLY} Start `fightprob feed watch` first: this reads its recording, reads "
+            "each fight's live page from UFC's feed once a round has ended (the owner's "
+            "decision, as for the recorder), and Kalshi's order books."
+        ),
+    )
+    live.add_argument("--recording", type=Path, help="the recorder's folder (default: the newest)")
+    live.add_argument("--root", type=Path, default=DEFAULT_RECORDINGS)
+    live.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    live.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED)
+    live.add_argument("--before", type=date.fromisoformat, help="fit on fights before this")
+    live.add_argument(
+        "--gap", type=float, default=GAP, help="how far the model must be above the ask"
+    )
+    live.add_argument("--cap", type=float, default=CAP, help="dollars per contract per round break")
+    live.set_defaults(func=_live)

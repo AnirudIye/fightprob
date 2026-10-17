@@ -1,7 +1,9 @@
 from datetime import UTC, date, datetime
 
 import polars as pl
+import pytest
 
+from fightprob.markets.books import Level
 from fightprob.paper import live
 
 BELL = datetime(2026, 10, 18, 2, 0, tzinfo=UTC)
@@ -60,6 +62,27 @@ def test_the_card_puts_the_red_corner_first() -> None:
     (row,) = live.card(event).iter_rows(named=True)
     assert (row["fighter_a"], row["a_id"], row["scheduled_rounds"]) == ("Joaquin Buckley", 1, 5)
     assert row["event_date"] == date(2026, 10, 17)
+
+
+def test_yes_is_bought_against_no_bids_and_no_against_yes_bids() -> None:
+    book = {
+        "orderbook_fp": {
+            "yes_dollars": [["0.30", "10"]],
+            "no_dollars": [["0.55", "4"], ["0.60", "2"]],
+        }
+    }
+    found = live.ladders(book)
+    assert found["yes"] == [Level(4000, 200), Level(4500, 400)]  # 1 - 0.60, 1 - 0.55
+    assert found["no"] == [Level(7000, 1000)]
+
+
+def test_a_take_stops_at_the_limit_and_at_the_cap() -> None:
+    ladder = [Level(4000, 100_00), Level(4500, 1000_00), Level(6000, 1000_00)]
+    fill = live.take(ladder, limit=0.50, cap=100.0)
+    assert fill.contracts == pytest.approx(100 + 60 / 0.45, abs=0.01)
+    assert fill.paid == pytest.approx(100.0, abs=0.01)
+    assert fill.fee > 0
+    assert live.take(ladder, limit=0.30, cap=100.0).contracts == 0
 
 
 def test_the_model_is_not_run_without_a_pre_fight_price_or_a_round() -> None:

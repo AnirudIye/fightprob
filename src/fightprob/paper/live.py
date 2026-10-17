@@ -25,6 +25,7 @@ spends at most `CAP` dollars on a contract at one round break, paying Kalshi's t
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
@@ -34,6 +35,9 @@ from fightprob.data.names import pair_key
 from fightprob.eval import method as mv
 from fightprob.eval import rounds as rnd
 from fightprob.eval.checkpoints import STAT_COLUMNS
+from fightprob.markets.books import Level, kalshi_buy_ladder
+from fightprob.markets.fees import TAKER_RATE_E4, quadratic_fee_e4
+from fightprob.markets.units import COUNT_SCALE, PRICE_SCALE
 from fightprob.models.winner import WinnerModels, predict
 
 Json = dict[str, Any]
@@ -159,3 +163,37 @@ def chances(models: WinnerModels, fight: pl.DataFrame, rounds: pl.DataFrame) -> 
     )
     risks = rnd.finish_risks(models, fight, rounds).drop("event_date")
     return mv.leg_chances(predicted).join(risks, on=["fight_id", "after_round"])
+
+
+def ladders(book: Json) -> dict[str, list[Level]]:
+    """The prices at which yes and no can be bought in one market, cheapest first: yes
+    against the resting no bids, no against the resting yes bids."""
+    bids = book.get("orderbook_fp") or {}
+    return {
+        "yes": kalshi_buy_ladder({"orderbook_fp": {"no_dollars": bids.get("no_dollars")}}, {}),
+        "no": kalshi_buy_ladder({"orderbook_fp": {"no_dollars": bids.get("yes_dollars")}}, {}),
+    }
+
+
+@dataclass(frozen=True)
+class Fill:
+    contracts: float
+    paid: float
+    fee: float
+
+
+def take(ladder: list[Level], limit: float, cap: float) -> Fill:
+    """Buy the asks at no more than `limit`, cheapest first, until `cap` dollars are spent;
+    the taker fee is charged on each level."""
+    contracts = paid = fee = 0.0
+    for level in ladder:
+        price = level.price_e4 / PRICE_SCALE
+        if price > limit + 1e-9 or paid >= cap:
+            break
+        count_e2 = min(level.size_e2, int((cap - paid) / price * COUNT_SCALE))
+        if count_e2 <= 0:
+            break
+        contracts += count_e2 / COUNT_SCALE
+        paid += price * count_e2 / COUNT_SCALE
+        fee += quadratic_fee_e4(TAKER_RATE_E4, level.price_e4, count_e2) / PRICE_SCALE
+    return Fill(contracts, paid, fee)

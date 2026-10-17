@@ -21,7 +21,8 @@ each buying where the model is at least `GAP` above the price:
 A buy takes the displayed asks cheapest first, up to the model's probability less `GAP`, and
 spends at most `CAP` dollars on a contract at one round break, paying Kalshi's taker fee. With a
 budget, everything bought on the card, fees included, stays within it: a buy is cut to what is
-left, and once it is gone the signals are still written down but nothing more is bought.
+left, and once it is gone the signals are still written down but nothing more is bought. A
+reserve keeps part of the budget for the main card: the other fights share the rest.
 """
 
 from __future__ import annotations
@@ -141,7 +142,8 @@ def price_of_a(trades: pl.DataFrame, ticker_b: str) -> float | None:
 
 def card(event: Json) -> pl.DataFrame:
     """The event's fights, fighter A being the red corner: `fight_id` (the feed's fight id
-    as text), `live_fight_id`, `event_date`, names, fighter ids and scheduled rounds."""
+    as text), `live_fight_id`, `event_date`, names, fighter ids, scheduled rounds and the
+    card segment ("Main" for the main card)."""
     start = _when(event.get("StartTime"))
     rows = []
     for fight in event.get("FightCard") or []:
@@ -160,12 +162,13 @@ def card(event: Json) -> pl.DataFrame:
                 "b_id": blue.get("FighterId"),
                 "scheduled_rounds": (fight.get("RuleSet") or {}).get("PossibleRounds"),
                 "pair_key": pair_key(_name(red), _name(blue)),
+                "segment": fight.get("CardSegment"),
             }
         )
     schema = {
         "fight_id": pl.String, "live_fight_id": pl.Int64, "event_date": pl.Date,
         "fighter_a": pl.String, "fighter_b": pl.String, "a_id": pl.Int64, "b_id": pl.Int64,
-        "scheduled_rounds": pl.Int32, "pair_key": pl.String,
+        "scheduled_rounds": pl.Int32, "pair_key": pl.String, "segment": pl.String,
     }  # fmt: skip
     return pl.DataFrame(rows, schema=schema)
 
@@ -465,21 +468,51 @@ class Trader:
     gap: float = GAP
     cap: float = CAP
     budget: float | None = None
+    reserve_main: float = 0.0
     log: Callable[[str], None] = print
     priors: dict[str, float | None] = field(default_factory=dict)
     done: dict[tuple[str, int], str] = field(default_factory=dict)
     retry_at: dict[tuple[str, int], datetime] = field(default_factory=dict)
     spent: float = 0.0
+    spent_by_fight: dict[str, float] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.out.mkdir(parents=True, exist_ok=True)
         self._traded_fights = set(self.offered["fight_id"].to_list())
-        bought = [row for row in read_lines(self.out / ORDERS) if row.get("contracts", 0) > 0]
-        self.spent = sum(row["paid"] + row["fee"] for row in bought)  # a restart keeps count
+        segments = self.fights["segment"] if "segment" in self.fights.columns else None
+        self._main = (
+            set(self.fights.filter(segments == "Main")["fight_id"].to_list())
+            if segments is not None
+            else set()
+        )
+        if self.reserve_main and not self._main:
+            self.log("no fight is listed on the main card: nothing is held back for it")
+            self.reserve_main = 0.0
+        self.spent_by_fight = {}
+        for row in read_lines(self.out / ORDERS):  # a restart keeps count
+            if row.get("contracts", 0) > 0:
+                cost = row["paid"] + row["fee"]
+                self.spent_by_fight[row["fight_id"]] = (
+                    self.spent_by_fight.get(row["fight_id"], 0.0) + cost
+                )
+        self.spent = sum(self.spent_by_fight.values())
         for row in read_lines(self.out / CHECKPOINTS):  # a restart carries on
             self.done[(row["fight_id"], row["after_round"])] = row["status"]
             if row.get("prior") is not None:
                 self.priors[row["fight_id"]] = row["prior"]
+
+    def _prelims_spent(self) -> float:
+        return sum(cost for fight, cost in self.spent_by_fight.items() if fight not in self._main)
+
+    def allowance(self, fight_id: str) -> float | None:
+        """What a fight may still spend: the budget less what the card has spent and, outside
+        the main card, no more than the budget less the main card's reserve allows."""
+        if self.budget is None:
+            return None
+        left = self.budget - self.spent
+        if self.reserve_main and fight_id not in self._main:
+            left = min(left, self.budget - self.reserve_main - self._prelims_spent())
+        return max(0.0, left)
 
     def _write(self, name: str, rows: list[Json]) -> None:
         with (self.out / name).open("a", encoding="utf-8") as handle:
@@ -600,9 +633,13 @@ class Trader:
         for contract in offered:
             if contract["rule"] != "lasts" or contract["k"] >= number + 2:
                 books[contract["ticker"]] = self.sources.book(contract["ticker"])
-        left = None if self.budget is None else self.budget - self.spent
+        left = self.allowance(fight["fight_id"])
         orders = decide(row, number, offered, books, gap=self.gap, cap=self.cap, budget=left)
-        self.spent += sum(order["paid"] + order["fee"] for order in orders)
+        cost = sum(order["paid"] + order["fee"] for order in orders)
+        self.spent += cost
+        self.spent_by_fight[fight["fight_id"]] = (
+            self.spent_by_fight.get(fight["fight_id"], 0.0) + cost
+        )
         stamped = [{**order, "acted_ts": now, "bell_ts": bell} for order in orders]
         self._write(ORDERS, stamped)
         statistics = rounds.filter(pl.col("round") == number).to_dicts()
@@ -634,4 +671,11 @@ class Trader:
             )
             self.log(f"    {what:16} model {order['model']:.2f}  {ask:9}  {bought}")
         if self.budget is not None:
-            self.log(f"    paper spent ${self.spent:,.2f} of ${self.budget:,.0f}")
+            prelims, allowed = self._prelims_spent(), self.budget - self.reserve_main
+            held = (
+                f" (prelims ${prelims:,.2f} of ${allowed:,.0f};"
+                f" ${self.reserve_main:,.0f} kept for the main card)"
+                if self.reserve_main
+                else ""
+            )
+            self.log(f"    paper spent ${self.spent:,.2f} of ${self.budget:,.0f}{held}")

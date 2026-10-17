@@ -350,3 +350,33 @@ def test_a_restarted_trader_remembers_what_it_spent(
     assert 0 < spent <= 500.0 * 1.08
     again = _trader(tmp_path, [], monkeypatch)
     assert again.spent == pytest.approx(spent)
+
+
+def test_the_main_card_keeps_its_reserve(tmp_path: Path) -> None:
+    fights = pl.DataFrame(
+        {"fight_id": ["p1", "m1"], "segment": ["Prelims1", "Main"]},
+    )
+    offered = pl.DataFrame({"fight_id": ["p1", "m1"]})
+    trader = live.Trader(
+        live.Recording(tmp_path / "rec"), fights, pl.DataFrame(), offered,
+        None, None, tmp_path / "out", budget=1000.0, reserve_main=400.0,  # type: ignore[arg-type]
+        log=lambda _: None,
+    )  # fmt: skip
+    trader.spent_by_fight = {"p1": 590.0}
+    trader.spent = 590.0
+    assert trader.allowance("p1") == pytest.approx(10.0)  # the prelims share $600
+    assert trader.allowance("m1") == pytest.approx(410.0)  # the main card gets the rest
+    trader.spent_by_fight = {"p1": 100.0, "m1": 800.0}
+    trader.spent = 900.0
+    assert trader.allowance("p1") == pytest.approx(100.0)  # never more than the budget left
+
+
+def test_without_a_main_card_nothing_is_held_back(tmp_path: Path) -> None:
+    fights = pl.DataFrame({"fight_id": ["p1"], "segment": ["Prelims1"]})
+    offered = pl.DataFrame({"fight_id": ["p1"]})
+    trader = live.Trader(
+        live.Recording(tmp_path / "rec"), fights, pl.DataFrame(), offered,
+        None, None, tmp_path / "out", budget=1000.0, reserve_main=400.0,  # type: ignore[arg-type]
+        log=lambda _: None,
+    )  # fmt: skip
+    assert trader.reserve_main == 0.0 and trader.allowance("p1") == pytest.approx(1000.0)

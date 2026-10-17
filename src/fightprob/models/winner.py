@@ -70,11 +70,14 @@ def fit_models(
     judge_rounds: pl.DataFrame,
     before: date,
     position_rounds: pl.DataFrame | None = None,
+    *,
+    hazard_params: dict[str, Any] | None = None,
     **boosting: Any,
 ) -> WinnerModels:
     """Fit every base model on fights strictly before `before`.
 
-    Extra keyword arguments override the boosted models' default settings.
+    Extra keyword arguments override the boosted models' default settings; `hazard_params`
+    overrides them for the finish-risk model alone.
     """
     past = fights.filter(pl.col("event_date") < before)
     scored = judge_rows(judge_rounds, round_pairs(rounds), past)
@@ -87,7 +90,7 @@ def fit_models(
     reached = future_rounds(states, MAX_ROUNDS).filter(
         pl.col("target_round") <= pl.col("end_round")
     )
-    hazard = AntisymmetricThreeWay(**boosting).fit(
+    hazard = AntisymmetricThreeWay(**{**boosting, **(hazard_params or {})}).fit(
         *future_features(reached), _hazard_labels(reached)
     )
 

@@ -4,9 +4,39 @@ from pathlib import Path
 import polars as pl
 import pytest
 
+from fightprob.markets.tape import TRADE_SCHEMA
 from fightprob.paper import live, replay, settle
 
 BELL = datetime(2026, 10, 11, 2, 0, tzinfo=UTC)
+
+
+def _trade(seconds: float, yes_price: float, count: int, bought_yes: bool) -> dict[str, object]:
+    return {
+        "trade_id": f"t{seconds}",
+        "ticker": "M",
+        "created_ts": BELL + timedelta(seconds=seconds),
+        "yes_price_e4": round(yes_price * 1e4),
+        "count_e2": count * 100,
+        "taker_book_side": "bid" if bought_yes else "ask",
+        "taker_outcome_side": "yes",
+        "is_block_trade": False,
+    }
+
+
+def test_a_book_from_the_tape_offers_the_next_purchases_at_their_prices() -> None:
+    trades = pl.DataFrame(
+        [
+            _trade(1, 0.40, 5, True),
+            _trade(10, 0.42, 7, True),
+            _trade(12, 0.60, 3, False),
+            _trade(40, 0.30, 9, True),
+        ],
+        schema=TRADE_SCHEMA,
+    )  # the first is before the order arrives, the last after the break
+    clock = replay.Clock(BELL)
+    found = live.ladders(replay.tape_books(trades, clock)("M"))
+    assert [(level.price_e4, level.size_e2) for level in found["yes"]] == [(4200, 700)]
+    assert [(level.price_e4, level.size_e2) for level in found["no"]] == [(4000, 300)]
 
 
 def test_a_recording_is_made_from_the_saved_event(tmp_path: Path) -> None:

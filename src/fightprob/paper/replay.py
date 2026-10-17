@@ -18,7 +18,15 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import polars as pl
+
+from fightprob.markets.market_map import parse_event_ticker
+from fightprob.markets.units import COUNT_SCALE, PRICE_SCALE
+
 Json = dict[str, Any]
+
+LATENCY = timedelta(seconds=2)
+BOOK_WINDOW = timedelta(seconds=30)
 
 
 @dataclass
@@ -103,3 +111,73 @@ def fight_pages(event: Json, fights_dir: Path, clock: Clock) -> Callable[[int], 
         return {**saved, "Status": "Live", "Result": {}, "RoundStats": stats}
 
     return page
+
+
+def tape_books(trades: pl.DataFrame, clock: Clock) -> Callable[[str], Json]:
+    """A market's book made from the purchases of the next 30 s (after a two-second delay
+    for the order to arrive), in Kalshi's shape: a yes purchase at p stands as a no bid
+    at 1 - p, a no purchase as a yes bid at the yes price."""
+    by_ticker = {key[0]: part for key, part in trades.partition_by("ticker", as_dict=True).items()}
+
+    def book(ticker: str) -> Json:
+        start = clock() + LATENCY
+        part = by_ticker.get(ticker)
+        levels: dict[str, dict[int, int]] = {"yes_dollars": {}, "no_dollars": {}}
+        if part is not None:
+            window = part.filter(
+                (pl.col("created_ts") > start) & (pl.col("created_ts") <= start + BOOK_WINDOW)
+            )
+            for row in window.iter_rows(named=True):
+                bought_yes = row["taker_book_side"] == "bid"
+                side = "no_dollars" if bought_yes else "yes_dollars"
+                bid = PRICE_SCALE - row["yes_price_e4"] if bought_yes else row["yes_price_e4"]
+                levels[side][bid] = levels[side].get(bid, 0) + row["count_e2"]
+        return {
+            "orderbook_fp": {
+                side: [
+                    [f"{p / PRICE_SCALE:.4f}", f"{n / COUNT_SCALE:.2f}"]
+                    for p, n in sorted(found.items())
+                ]
+                for side, found in levels.items()
+            }
+        }
+
+    return book
+
+
+def tape_trades(trades: pl.DataFrame) -> Callable[[list[str], datetime, datetime], pl.DataFrame]:
+    def window(tickers: list[str], start: datetime, end: datetime) -> pl.DataFrame:
+        return trades.filter(
+            pl.col("ticker").is_in(tickers)
+            & (pl.col("created_ts") > start)
+            & (pl.col("created_ts") <= end)
+        )
+
+    return window
+
+
+def winner_listings(markets: pl.DataFrame) -> pl.DataFrame:
+    """Winner events with one market per fighter, in the shape `prior.link_kalshi` reads."""
+    rows = []
+    for (event_ticker,), part in markets.sort("ticker").group_by(
+        "event_ticker", maintain_order=True
+    ):
+        if part.height != 2:
+            continue
+        first, second = part.iter_rows(named=True)
+        rows.append(
+            {
+                "event_ticker": event_ticker,
+                "event_date": parse_event_ticker(str(event_ticker)).event_date,
+                "fighter_a": first["yes_sub_title"],
+                "fighter_b": second["yes_sub_title"],
+                "ticker_a": first["ticker"],
+                "ticker_b": second["ticker"],
+                "close_ts": first["close_ts"],
+            }
+        )
+    schema: dict[str, pl.DataType | type[pl.DataType]] = {
+              "event_ticker": pl.String, "event_date": pl.Date, "fighter_a": pl.String,
+              "fighter_b": pl.String, "ticker_a": pl.String, "ticker_b": pl.String,
+              "close_ts": pl.Datetime("us", "UTC")}  # fmt: skip
+    return pl.DataFrame(rows, schema=schema)

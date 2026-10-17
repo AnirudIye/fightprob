@@ -322,3 +322,18 @@ def test_the_model_is_not_run_without_a_pre_fight_price_or_a_round() -> None:
     assert live.chances(None, frame, rounds).height == 0  # type: ignore[arg-type]
     priced = live.fight_frame("f1", date(2026, 10, 17), 3, 0.5)
     assert live.chances(None, priced, rounds.clear()).height == 0  # type: ignore[arg-type]
+
+
+def test_a_budget_caps_what_the_card_spends_fees_included() -> None:
+    chance = {"decision_a": 0.9, "decision_b": 0.9, "p_distance": 0.9}
+    offered: list[dict[str, Any]] = [
+        {"fight_id": "f1", "rule": "decision", "ticker": t, "side": "yes", "fighter": f, "k": None}
+        for t, f in (("A", "a"), ("B", "b"))
+    ]
+    deep = {"orderbook_fp": {"no_dollars": [["0.50", "10000"]]}}  # yes asks at 0.50
+    rows = live.decide(chance, 1, offered, {"A": deep, "B": deep}, cap=50.0, budget=60.0)
+    spent = [row["paid"] + row["fee"] for row in rows]
+    assert spent[0] <= 50.0 + 3.5 and sum(spent) <= 60.0  # the second buy gets what is left
+    assert rows[1]["contracts"] > 0 and rows[1]["budget_left"] == pytest.approx(60.0 - spent[0])
+    none_left = live.decide(chance, 1, offered, {"A": deep, "B": deep}, cap=50.0, budget=0.1)
+    assert all(row["contracts"] == 0 for row in none_left)

@@ -16,7 +16,7 @@ ORDER_SCHEMA = {
     "fight_id": pl.String, "rule": pl.String, "ticker": pl.String, "side": pl.String,
     "fighter": pl.String, "k": pl.Int32, "after_round": pl.Int32, "model": pl.Float64,
     "limit": pl.Float64, "best_ask": pl.Float64, "best_size": pl.Float64,
-    "contracts": pl.Float64, "paid": pl.Float64, "fee": pl.Float64,
+    "contracts": pl.Float64, "paid": pl.Float64, "fee": pl.Float64, "budget_left": pl.Float64,
 }  # fmt: skip
 
 

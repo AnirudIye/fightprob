@@ -19,7 +19,9 @@ each buying where the model is at least `GAP` above the price:
   chance that it does not.
 
 A buy takes the displayed asks cheapest first, up to the model's probability less `GAP`, and
-spends at most `CAP` dollars on a contract at one round break, paying Kalshi's taker fee.
+spends at most `CAP` dollars on a contract at one round break, paying Kalshi's taker fee. With a
+budget, everything bought on the card, fees included, stays within it: a buy is cut to what is
+left, and once it is gone the signals are still written down but nothing more is bought.
 """
 
 from __future__ import annotations
@@ -49,6 +51,10 @@ Json = dict[str, Any]
 
 GAP = 0.10
 CAP = 500.0
+# Kalshi's taker fee is 0.07 x price x (1 - price) a contract, so at most 7% of the price paid,
+# plus up to a cent of rounding a price level; a buy is sized to leave room for it.
+FEE_SHARE = 0.07
+FEE_ROOM = 0.25
 AFTER_BELL = timedelta(seconds=30)
 # The break is a minute long: statistics not posted by then are too late to act on.
 STATS_DEADLINE = timedelta(seconds=55)
@@ -321,11 +327,13 @@ def model_for(contract: Json, chance: Json) -> float | None:
 
 def decide(
     chance: Json, after_round: int, offered: list[Json], books: dict[str, Json], *,
-    gap: float = GAP, cap: float = CAP,
+    gap: float = GAP, cap: float = CAP, budget: float | None = None,
 ) -> list[Json]:  # fmt: skip
     """One row per open contract of the fight: the model, the best ask, and what the rule
-    bought (nothing when the ask is not far enough below the model)."""
+    bought (nothing when the ask is not far enough below the model). `budget`, when given,
+    is what may still be spent on the card, fees included: each buy is cut to fit it."""
     rows = []
+    left = budget
     for contract in offered:
         if contract["rule"] == "lasts" and contract["k"] < after_round + 2:
             continue  # decided at this break, or already
@@ -333,7 +341,11 @@ def decide(
         if model is None or contract["ticker"] not in books:
             continue
         ladder = ladders(books[contract["ticker"]])[contract["side"]]
-        fill = take(ladder, model - gap, cap)
+        allowed = cap if left is None else min(cap, max(0.0, left - FEE_ROOM) / (1 + FEE_SHARE))
+        fill = take(ladder, model - gap, allowed) if allowed > 0 else Fill(0.0, 0.0, 0.0)
+        before = left
+        if left is not None:
+            left -= fill.paid + fill.fee
         rows.append(
             {
                 **{
@@ -348,6 +360,7 @@ def decide(
                 "contracts": fill.contracts,
                 "paid": fill.paid,
                 "fee": fill.fee,
+                "budget_left": before,
             }
         )
     return rows

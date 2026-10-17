@@ -51,6 +51,11 @@ WINNER_SERIES = "KXUFCFIGHT"
 PROP_SERIES = (mv.SERIES, dist.SERIES, rnd.SERIES)
 RUN_FILES = (CHECKPOINTS, ORDERS, "settled.csv")
 
+# The live run's sizes: $1,000 for the whole card, at most $50 a buy, so that about twenty
+# buys (the past cards averaged nineteen) fit in it.
+LIVE_BUDGET = 1000.0
+LIVE_CAP = 50.0
+
 PAPER_ONLY = (
     "Paper trading: every order is a line in a file. Kalshi is read through its public, "
     "account-free API, which cannot place orders."
@@ -225,7 +230,7 @@ def _live(args: argparse.Namespace) -> int:
     print(f"the model fitted on fights before {before} (kept in {out / 'models.pkl'})")
     models = frozen_models(args.processed, before, out / "models.pkl")
     meta = {"event": event.get("Name"), "event_id": event.get("EventId"), "recording": str(folder),
-            "gap": args.gap, "cap": args.cap, "fit_before": str(before),
+            "gap": args.gap, "cap": args.cap, "budget": args.budget, "fit_before": str(before),
             "started": datetime.now(UTC).isoformat()}  # fmt: skip
     (out / "meta.json").write_text(json.dumps(meta, indent=1))
     links.write_csv(out / "links.csv")
@@ -252,8 +257,9 @@ def _live(args: argparse.Namespace) -> int:
 
     trader = Trader(
         Recording(folder), fights, links, offered, models, Sources(page, book, trades), out,
-        gap=args.gap, cap=args.cap,
+        gap=args.gap, cap=args.cap, budget=args.budget,
     )  # fmt: skip
+    print(f"budget ${args.budget:,.0f} in all, at most ${args.cap:,.0f} a contract a round break")
     print(f"trading on paper into {out}; Ctrl-C stops it, and running it again carries on")
     try:
         while not trader.step(datetime.now(UTC)):
@@ -309,7 +315,8 @@ def _rehearse(args: argparse.Namespace) -> int:
     )
     trader = Trader(
         Recording(out / "recording"), fights, links, offered, models, sources, out,
-        gap=args.gap, cap=args.cap, log=print if args.verbose else lambda _: None,
+        gap=args.gap, cap=args.cap, budget=args.budget,
+        log=print if args.verbose else lambda _: None,
     )  # fmt: skip
     while clock.now <= last + timedelta(minutes=10) and not trader.step(clock.now):
         clock.now += timedelta(seconds=1)
@@ -441,7 +448,15 @@ def add_commands(groups: Any) -> None:
     live.add_argument(
         "--gap", type=float, default=GAP, help="how far the model must be above the ask"
     )
-    live.add_argument("--cap", type=float, default=CAP, help="dollars per contract per round break")
+    live.add_argument(
+        "--cap", type=float, default=LIVE_CAP, help="dollars per contract per round break"
+    )
+    live.add_argument(
+        "--budget",
+        type=float,
+        default=LIVE_BUDGET,
+        help="dollars for the whole card, fees included",
+    )
     live.set_defaults(func=_live)
 
     rehearse = commands.add_parser(
@@ -457,6 +472,7 @@ def add_commands(groups: Any) -> None:
     rehearse.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED)
     rehearse.add_argument("--gap", type=float, default=GAP)
     rehearse.add_argument("--cap", type=float, default=CAP)
+    rehearse.add_argument("--budget", type=float, help="dollars for the whole card (default: none)")
     rehearse.add_argument("--verbose", action="store_true", help="print every round break")
     rehearse.set_defaults(func=_rehearse)
 

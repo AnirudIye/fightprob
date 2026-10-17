@@ -539,6 +539,12 @@ uv run fightprob data fetch            # pinned statistics, scorecard and odds f
 uv run fightprob data crawl-live       # per-round judges' scores (resumable)
 uv run fightprob feed watch            # live, during a card: when each feed entry is posted (owner's call, see --help)
 uv run fightprob feed report           # each entry's posting delay; Kalshi's price around knockdowns
+uv run fightprob feed mark             # while watching: Enter each time the stream shows a round end
+uv run fightprob feed delay            # how far behind the cage the stream ran
+uv run fightprob paper check           # before a card: find it, match its fights to Kalshi, fit the model
+uv run fightprob paper live            # during a card: simulated buys at each round break
+uv run fightprob paper rehearse --event 1344   # the same trader on a past card, from saved data
+uv run fightprob paper settle          # after a card: each simulated buy settled on Kalshi's result
 uv run fightprob kalshi backfill       # public trade tape for UFC winner markets
 uv run fightprob kalshi backfill --series KXUFCDISTANCE   # and for the distance markets
 uv run fightprob kalshi backfill --series KXUFCROUNDS     # and for the round-of-finish markets

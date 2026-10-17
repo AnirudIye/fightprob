@@ -1,0 +1,81 @@
+"""Paper trading on the model during a card: UFC's live feed in, Kalshi's books read, and
+simulated buys written to a file.
+
+Nothing here can place an order. Kalshi is read through the public client, which has no
+account and no order endpoints, and every "order" is a line in `orders.jsonl`.
+
+The trigger is the recorder's log (`fightprob feed watch`), so the feed's event page is read
+by one program only. When a round's end is logged and 30 s have passed without the fight
+being over, as in the backtests (`eval distance`, `eval rounds`, `eval method`), the fight's
+own page is read for the round statistics, the model is run on them, and the order books
+of the fight's contracts are read. Three rules, fixed before the card from those backtests,
+each buying where the model is at least `GAP` above the price:
+
+- "decision": a fighter's "by decision" outcome (`KXUFCMOV`), at the fighter's chance of a
+  decision win;
+- "distance": "goes the distance" (`KXUFCDISTANCE`), at the chance the fight reaches the
+  judges;
+- "lasts": No on "ends before round k" (`KXUFCROUNDS`, k at least two rounds ahead), at the
+  chance that it does not.
+
+A buy takes the displayed asks cheapest first, up to the model's probability less `GAP`, and
+spends at most `CAP` dollars on a contract at one round break, paying Kalshi's taker fee.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+import polars as pl
+
+from fightprob.eval.checkpoints import STAT_COLUMNS
+
+Json = dict[str, Any]
+
+FEED_STATS = {
+    "kd": "Knockdowns",
+    "sig_landed": "SigStrikesLanded",
+    "sig_att": "SigStrikesAttempted",
+    "total_landed": "TotalStrikesLanded",
+    "total_att": "TotalStrikesAttempted",
+    "td_landed": "TakedownsLanded",
+    "td_att": "TakedownsAttempted",
+    "sub_att": "SubmissionsAttempted",
+    "rev": "Reversals",
+    "ctrl_s": "ControlTime",
+    "head_landed": "SigHeadStrikesLanded",
+    "body_landed": "SigBodyStrikesLanded",
+    "leg_landed": "SigLegStrikesLanded",
+    "distance_landed": "SigDistanceStrikesLanded",
+    "clinch_landed": "SigClinchStrikesLanded",
+    "ground_landed": "SigGroundStrikesLanded",
+}
+
+
+def _seconds(value: object) -> int | None:
+    if isinstance(value, int | float):
+        return int(value)
+    match = re.fullmatch(r"(\d+):(\d\d)", str(value or ""))
+    return int(match[1]) * 60 + int(match[2]) if match else None
+
+
+def round_rows(fight: Json, fight_id: str, a_id: int) -> pl.DataFrame:
+    """The model's per-round statistics (the columns of `rounds.parquet`) from a fight's
+    `RoundStats` in the live feed; side "a" is the fighter with id `a_id`."""
+    rows = []
+    for fighter in fight.get("RoundStats") or []:
+        side = "a" if fighter.get("FighterId") == a_id else "b"
+        for entry in fighter.get("Rounds") or []:
+            row: Json = {"fight_id": fight_id, "round": entry.get("RoundNumber"), "side": side}
+            for name, key in FEED_STATS.items():
+                row[name] = _seconds(entry.get(key)) if name == "ctrl_s" else entry.get(key)
+            rows.append(row)
+    schema = {"fight_id": pl.String, "round": pl.Int32, "side": pl.String}
+    schema |= {name: pl.Int32 for name in STAT_COLUMNS}
+    return pl.DataFrame(rows, schema=schema).drop_nulls("round").sort("round", "side")
+
+
+def has_round(rounds: pl.DataFrame, number: int) -> bool:
+    """Whether both fighters' statistics for round `number` are there."""
+    return rounds.filter(pl.col("round") == number)["side"].n_unique() == 2

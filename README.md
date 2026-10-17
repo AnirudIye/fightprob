@@ -379,7 +379,9 @@ fight still on, it reads that fight's round statistics from UFC's live feed, run
 (fitted once before the card and kept on disk), reads the Kalshi order books of the fight's
 decision, distance and round-of-finish contracts, and writes a simulated buy wherever the
 model is ten points or more above the ask: the displayed asks are taken cheapest first, at
-most $500 a contract a break, with Kalshi's taker fee. Every "order" is a line in a file;
+most $50 a contract a break, with Kalshi's taker fee, and $1,000 for the whole card (fees
+included; a buy is cut to what is left, and once it is gone the signals are still written
+down). The rehearsals below used $500 a buy and no budget, to compare with the backtests. Every "order" is a line in a file;
 Kalshi is read through its public API, which has no way to place one. A round that ended with
 time on the clock, a logged "fight over" or a result on the fight's page stops it from acting.
 

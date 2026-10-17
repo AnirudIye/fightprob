@@ -7,6 +7,7 @@ import argparse
 import json
 import pickle
 import time
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -55,6 +56,16 @@ RUN_FILES = (CHECKPOINTS, ORDERS, "settled.csv")
 # buys (the past cards averaged nineteen) fit in it.
 LIVE_BUDGET = 1000.0
 LIVE_CAP = 50.0
+# Of it, this much is kept for the main card: the prelims share the rest.
+LIVE_RESERVE_MAIN = 400.0
+
+# The models a run can trade on: the current one, and the same with a shorter finish-risk model
+# (100 boosting rounds instead of 200), which did a little better on validation and on the
+# betting rules (HANDOFF section 28). `paper live` runs both side by side, each with its own
+# budget and folder, on the same reads of the feed and the books.
+MODELS: dict[str, dict[str, Any]] = {"current": {}, "shorter": {"max_iter": 100}}
+# Traders acting at the same moment share a read made this recently.
+SHARE_S = 1.5
 
 PAPER_ONLY = (
     "Paper trading: every order is a line in a file. Kalshi is read through its public, "
@@ -69,9 +80,39 @@ def fit_cutoff(event_date: date) -> date:
     return event_date - timedelta(days=1)
 
 
-def frozen_models(processed: Path, before: date, cache: Path) -> WinnerModels:
+def run_folder(base: Path, model: str) -> Path:
+    """Where a run with `model` writes: the base folder for the current model, a sibling with
+    the model's name after it for another."""
+    return base if model == "current" else base.with_name(f"{base.name}-{model}")
+
+
+def shared[T](read: Callable[..., T], seconds: float = SHARE_S) -> Callable[..., T]:
+    """`read`, with each answer kept for `seconds`, so traders acting at the same moment see
+    the same page and the same books."""
+    kept: dict[tuple[Any, ...], tuple[float, T]] = {}
+
+    def again(*args: Any) -> T:
+        key = tuple(tuple(arg) if isinstance(arg, list) else arg for arg in args)
+        now = time.monotonic()
+        hit = kept.get(key)
+        if hit is not None and now - hit[0] < seconds:
+            return hit[1]
+        value = read(*args)
+        kept[key] = (now, value)
+        return value
+
+    return again
+
+
+def tagged(tag: str) -> Callable[[str], None]:
+    return lambda message: print(f"{tag}{message}")
+
+
+def frozen_models(
+    processed: Path, before: date, cache: Path, hazard_params: dict[str, Any] | None = None
+) -> WinnerModels:
     """The model fitted on every fight before `before`, kept in `cache` so a restart uses
-    the same one."""
+    the same one; `hazard_params` changes the finish-risk model's settings alone."""
     if cache.exists():
         with cache.open("rb") as handle:
             models: WinnerModels = pickle.load(handle)  # written by this function only
@@ -79,7 +120,7 @@ def frozen_models(processed: Path, before: date, cache: Path) -> WinnerModels:
     fights = pl.read_parquet(processed / "fights.parquet")
     rounds = pl.read_parquet(processed / "rounds.parquet")
     judges = pl.read_parquet(processed / "judge_rounds.parquet")
-    models = fit_models(fights, rounds, judges, before)
+    models = fit_models(fights, rounds, judges, before, hazard_params=hazard_params)
     cache.parent.mkdir(parents=True, exist_ok=True)
     with cache.open("wb") as handle:
         pickle.dump(models, handle)
@@ -192,14 +233,14 @@ def _check(args: argparse.Namespace) -> int:
     finally:
         kalshi.close()
     event_date = fights["event_date"][0]
-    out = args.out / f"{event_date}-event-{event_id}"
-    started = time.monotonic()
+    base = args.out / f"{event_date}-event-{event_id}"
     cutoff = fit_cutoff(event_date)
-    frozen_models(args.processed, cutoff, out / "models.pkl")
-    seconds = time.monotonic() - started
-    print(
-        f"model fitted on fights before {cutoff} in {seconds:.0f} s, kept in {out / 'models.pkl'}"
-    )
+    for name, params in MODELS.items():
+        started = time.monotonic()
+        cache = run_folder(base, name) / "models.pkl"
+        frozen_models(args.processed, cutoff, cache, params)
+        seconds = time.monotonic() - started
+        print(f"{name} model fitted on fights before {cutoff} in {seconds:.0f} s, kept in {cache}")
     print(f"ready. On the night: uv run fightprob feed watch --event {event_id}")
     return 0
 
@@ -225,17 +266,8 @@ def _live(args: argparse.Namespace) -> int:
     _show_contracts(fights, links, offered)
 
     event_date = fights["event_date"][0]
-    out = args.out / f"{event_date}-event-{event.get('EventId')}"
+    base = args.out / f"{event_date}-event-{event.get('EventId')}"
     before = args.before or fit_cutoff(event_date)
-    print(f"the model fitted on fights before {before} (kept in {out / 'models.pkl'})")
-    models = frozen_models(args.processed, before, out / "models.pkl")
-    meta = {"event": event.get("Name"), "event_id": event.get("EventId"), "recording": str(folder),
-            "gap": args.gap, "cap": args.cap, "budget": args.budget, "fit_before": str(before),
-            "started": datetime.now(UTC).isoformat()}  # fmt: skip
-    (out / "meta.json").write_text(json.dumps(meta, indent=1))
-    links.write_csv(out / "links.csv")
-    offered.write_csv(out / "contracts.csv")
-
     client = feed_client()
 
     def page(live_fight_id: int) -> Json | None:
@@ -255,14 +287,44 @@ def _live(args: argparse.Namespace) -> int:
         found = trades_frame(raw)
         return found.filter((pl.col("created_ts") > start) & (pl.col("created_ts") <= end))
 
-    trader = Trader(
-        Recording(folder), fights, links, offered, models, Sources(page, book, trades), out,
-        gap=args.gap, cap=args.cap, budget=args.budget,
-    )  # fmt: skip
-    print(f"budget ${args.budget:,.0f} in all, at most ${args.cap:,.0f} a contract a round break")
-    print(f"trading on paper into {out}; Ctrl-C stops it, and running it again carries on")
+    sources = Sources(shared(page), shared(book), shared(trades))
+    traders = []
+    for name in args.models:
+        out = run_folder(base, name)
+        models = frozen_models(args.processed, before, out / "models.pkl", MODELS[name])
+        meta = {"event": event.get("Name"), "event_id": event.get("EventId"),
+                "recording": str(folder), "model": name, "hazard_params": MODELS[name],
+                "gap": args.gap, "cap": args.cap, "budget": args.budget,
+                "reserve_main": args.reserve_main, "fit_before": str(before),
+                "started": datetime.now(UTC).isoformat()}  # fmt: skip
+        (out / "meta.json").write_text(json.dumps(meta, indent=1))
+        links.write_csv(out / "links.csv")
+        offered.write_csv(out / "contracts.csv")
+        tag = f"[{name}] " if len(args.models) > 1 else ""
+        traders.append(
+            Trader(
+                Recording(folder),
+                fights,
+                links,
+                offered,
+                models,
+                sources,
+                out,
+                gap=args.gap,
+                cap=args.cap,
+                budget=args.budget,
+                reserve_main=args.reserve_main,
+                log=tagged(tag),
+            )  # fmt: skip
+        )
+        print(f"{name} model (fitted on fights before {before}): paper buys into {out}")
+    print(
+        f"budget ${args.budget:,.0f} a model, ${args.reserve_main:,.0f} of it kept for the main "
+        f"card, at most ${args.cap:,.0f} a contract a round break. Ctrl-C stops it, and running "
+        "it again carries on"
+    )
     try:
-        while not trader.step(datetime.now(UTC)):
+        while not all([trader.step(datetime.now(UTC)) for trader in traders]):
             time.sleep(1.0)
         print("the card is final")
     except KeyboardInterrupt:
@@ -270,14 +332,15 @@ def _live(args: argparse.Namespace) -> int:
     finally:
         client.close()
         kalshi.close()
-    print(f"after the card: uv run fightprob paper settle --folder {out}")
+    for trader in traders:
+        print(f"after the card: uv run fightprob paper settle --folder {trader.out}")
     return 0
 
 
 def _rehearse(args: argparse.Namespace) -> int:
     event = replay.load_gz(args.raw / "ufc_live" / "events" / f"{args.event}.json.gz")
     delay = timedelta(seconds=args.delay)
-    out = args.out / f"rehearsal-event-{args.event}"
+    out = run_folder(args.out / f"rehearsal-event-{args.event}", args.model)
     for name in RUN_FILES:  # a rehearsal starts afresh; the model is kept
         (out / name).unlink(missing_ok=True)
     first, last = replay.write_recording(event, out / "recording", delay)
@@ -295,7 +358,9 @@ def _rehearse(args: argparse.Namespace) -> int:
     }
     links, offered = contracts(fights, winners, markets)
     _show_contracts(fights, links, offered)
-    models = frozen_models(args.processed, fit_cutoff(event_date), out / "models.pkl")
+    models = frozen_models(
+        args.processed, fit_cutoff(event_date), out / "models.pkl", MODELS[args.model]
+    )
 
     winner_tickers = [*links["ticker_a"], *links["ticker_b"]]
     winner_trades = load_trades(args.kalshi, WINNER_SERIES).filter(
@@ -315,7 +380,7 @@ def _rehearse(args: argparse.Namespace) -> int:
     )
     trader = Trader(
         Recording(out / "recording"), fights, links, offered, models, sources, out,
-        gap=args.gap, cap=args.cap, budget=args.budget,
+        gap=args.gap, cap=args.cap, budget=args.budget, reserve_main=args.reserve_main,
         log=print if args.verbose else lambda _: None,
     )  # fmt: skip
     while clock.now <= last + timedelta(minutes=10) and not trader.step(clock.now):
@@ -457,6 +522,16 @@ def add_commands(groups: Any) -> None:
         default=LIVE_BUDGET,
         help="dollars for the whole card, fees included",
     )
+    live.add_argument(
+        "--reserve-main",
+        type=float,
+        default=LIVE_RESERVE_MAIN,
+        help="dollars of the budget kept for the main card",
+    )
+    live.add_argument(
+        "--models", nargs="+", choices=list(MODELS), default=list(MODELS),
+        help="the models to trade on, side by side, each with its own budget",
+    )  # fmt: skip
     live.set_defaults(func=_live)
 
     rehearse = commands.add_parser(
@@ -473,6 +548,10 @@ def add_commands(groups: Any) -> None:
     rehearse.add_argument("--gap", type=float, default=GAP)
     rehearse.add_argument("--cap", type=float, default=CAP)
     rehearse.add_argument("--budget", type=float, help="dollars for the whole card (default: none)")
+    rehearse.add_argument(
+        "--reserve-main", type=float, default=0.0, help="dollars kept for the main card"
+    )
+    rehearse.add_argument("--model", choices=list(MODELS), default="current")
     rehearse.add_argument("--verbose", action="store_true", help="print every round break")
     rehearse.set_defaults(func=_rehearse)
 

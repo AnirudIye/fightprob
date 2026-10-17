@@ -20,7 +20,7 @@ from fightprob.eval import method as mv
 from fightprob.eval import rounds as rnd
 from fightprob.feed.watch import feed_client
 from fightprob.markets.kalshi import KalshiPublic
-from fightprob.markets.tape import load_markets, load_trades, trades_frame
+from fightprob.markets.tape import load_markets, load_trades, markets_frame, trades_frame
 from fightprob.models.winner import WinnerModels, fit_models
 from fightprob.paper import replay
 from fightprob.paper.live import (
@@ -327,6 +327,39 @@ def _report(folder: Path, results: pl.DataFrame) -> pl.DataFrame:
     return settled
 
 
+def _settle(args: argparse.Namespace) -> int:
+    folder = args.folder
+    if folder is None:
+        runs = sorted(args.out.glob("*-event-*"), key=lambda path: path.stat().st_mtime)
+        folder = runs[-1] if runs else None
+    if folder is None or not (folder / ORDERS).exists():
+        print(f"no paper run under {args.out}: pass --folder")
+        return 1
+    orders, _ = load_run(folder)
+    results = (
+        _local_results(args.kalshi)
+        if args.kalshi.exists()
+        else pl.DataFrame(schema={"ticker": pl.String, "result": pl.String})
+    )
+    wanted = orders.filter(pl.col("contracts") > 0).join(results, on="ticker", how="anti")
+    if wanted.height:
+        kalshi = KalshiPublic()
+        try:
+            events = wanted["ticker"].str.replace(r"-[^-]+$", "").unique().to_list()
+            fetched = markets_frame(m for e in events for m in kalshi.markets(e))
+        finally:
+            kalshi.close()
+        results = pl.concat(
+            [
+                results,
+                fetched.select("ticker", "result").filter(pl.col("result").is_in(["yes", "no"])),
+            ]
+        ).unique("ticker")
+    print(folder)
+    _report(folder, results)
+    return 0
+
+
 def add_commands(groups: Any) -> None:
     paper = groups.add_parser("paper", help="paper trading on the model during a card (simulated)")
     commands = paper.add_subparsers(dest="command", required=True)
@@ -366,3 +399,9 @@ def add_commands(groups: Any) -> None:
     rehearse.add_argument("--cap", type=float, default=CAP)
     rehearse.add_argument("--verbose", action="store_true", help="print every round break")
     rehearse.set_defaults(func=_rehearse)
+
+    settle_cmd = commands.add_parser("settle", help="settle a paper run on Kalshi's results")
+    settle_cmd.add_argument("--folder", type=Path, help="a run (default: the newest)")
+    settle_cmd.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    settle_cmd.add_argument("--kalshi", type=Path, default=DEFAULT_KALSHI)
+    settle_cmd.set_defaults(func=_settle)

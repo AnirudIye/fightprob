@@ -337,3 +337,16 @@ def test_a_budget_caps_what_the_card_spends_fees_included() -> None:
     assert rows[1]["contracts"] > 0 and rows[1]["budget_left"] == pytest.approx(60.0 - spent[0])
     none_left = live.decide(chance, 1, offered, {"A": deep, "B": deep}, cap=50.0, budget=0.1)
     assert all(row["contracts"] == 0 for row in none_left)
+
+
+def test_a_restarted_trader_remembers_what_it_spent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(live.Trader, "_prior", lambda self, fight_id, first_bell: 0.5)
+    trader = _trader(tmp_path, [_page(1)], monkeypatch)
+    trader.budget = 1000.0
+    trader.step(BELL + timedelta(seconds=30))
+    spent = trader.spent
+    assert 0 < spent <= 500.0 * 1.08
+    again = _trader(tmp_path, [], monkeypatch)
+    assert again.spent == pytest.approx(spent)

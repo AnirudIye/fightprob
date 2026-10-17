@@ -464,14 +464,18 @@ class Trader:
     out: Path
     gap: float = GAP
     cap: float = CAP
+    budget: float | None = None
     log: Callable[[str], None] = print
     priors: dict[str, float | None] = field(default_factory=dict)
     done: dict[tuple[str, int], str] = field(default_factory=dict)
     retry_at: dict[tuple[str, int], datetime] = field(default_factory=dict)
+    spent: float = 0.0
 
     def __post_init__(self) -> None:
         self.out.mkdir(parents=True, exist_ok=True)
         self._traded_fights = set(self.offered["fight_id"].to_list())
+        bought = [row for row in read_lines(self.out / ORDERS) if row.get("contracts", 0) > 0]
+        self.spent = sum(row["paid"] + row["fee"] for row in bought)  # a restart keeps count
         for row in read_lines(self.out / CHECKPOINTS):  # a restart carries on
             self.done[(row["fight_id"], row["after_round"])] = row["status"]
             if row.get("prior") is not None:
@@ -596,7 +600,9 @@ class Trader:
         for contract in offered:
             if contract["rule"] != "lasts" or contract["k"] >= number + 2:
                 books[contract["ticker"]] = self.sources.book(contract["ticker"])
-        orders = decide(row, number, offered, books, gap=self.gap, cap=self.cap)
+        left = None if self.budget is None else self.budget - self.spent
+        orders = decide(row, number, offered, books, gap=self.gap, cap=self.cap, budget=left)
+        self.spent += sum(order["paid"] + order["fee"] for order in orders)
         stamped = [{**order, "acted_ts": now, "bell_ts": bell} for order in orders]
         self._write(ORDERS, stamped)
         statistics = rounds.filter(pl.col("round") == number).to_dicts()
@@ -627,3 +633,5 @@ class Trader:
                 else "-"
             )
             self.log(f"    {what:16} model {order['model']:.2f}  {ask:9}  {bought}")
+        if self.budget is not None:
+            self.log(f"    paper spent ${self.spent:,.2f} of ${self.budget:,.0f}")

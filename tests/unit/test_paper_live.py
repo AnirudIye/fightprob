@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import polars as pl
 
@@ -33,3 +33,30 @@ def test_round_statistics_are_read_from_the_feed_with_red_as_fighter_a() -> None
     assert first["ctrl_s"] == 65  # "1:05" on the clock
     assert first["td_landed"] is None  # not in the page: left empty, as in the official table
     assert live.has_round(rows, 2) and not live.has_round(rows, 3)
+
+
+def test_the_card_puts_the_red_corner_first() -> None:
+    event = {
+        "StartTime": "2026-10-17T21:00Z",
+        "FightCard": [
+            {
+                "FightId": 13300,
+                "RuleSet": {"PossibleRounds": 5},
+                "Fighters": [
+                    {
+                        "FighterId": 2,
+                        "Corner": "Blue",
+                        "Name": {"FirstName": "Mike", "LastName": "Malott"},
+                    },
+                    {
+                        "FighterId": 1,
+                        "Corner": "Red",
+                        "Name": {"FirstName": "Joaquin", "LastName": "Buckley"},
+                    },
+                ],
+            },
+        ],
+    }
+    (row,) = live.card(event).iter_rows(named=True)
+    assert (row["fighter_a"], row["a_id"], row["scheduled_rounds"]) == ("Joaquin Buckley", 1, 5)
+    assert row["event_date"] == date(2026, 10, 17)

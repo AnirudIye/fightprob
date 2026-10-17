@@ -25,10 +25,12 @@ spends at most `CAP` dollars on a contract at one round break, paying Kalshi's t
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Any
 
 import polars as pl
 
+from fightprob.data.names import pair_key
 from fightprob.eval.checkpoints import STAT_COLUMNS
 
 Json = dict[str, Any]
@@ -58,6 +60,46 @@ def _seconds(value: object) -> int | None:
         return int(value)
     match = re.fullmatch(r"(\d+):(\d\d)", str(value or ""))
     return int(match[1]) * 60 + int(match[2]) if match else None
+
+
+def _when(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value) if value else None
+
+
+def _name(fighter: Json) -> str:
+    name = fighter.get("Name") or {}
+    return " ".join(part for part in (name.get("FirstName"), name.get("LastName")) if part)
+
+
+def card(event: Json) -> pl.DataFrame:
+    """The event's fights, fighter A being the red corner: `fight_id` (the feed's fight id
+    as text), `live_fight_id`, `event_date`, names, fighter ids and scheduled rounds."""
+    start = _when(event.get("StartTime"))
+    rows = []
+    for fight in event.get("FightCard") or []:
+        corners = {f.get("Corner"): f for f in fight.get("Fighters") or []}
+        if set(corners) != {"Red", "Blue"}:
+            continue
+        red, blue = corners["Red"], corners["Blue"]
+        rows.append(
+            {
+                "fight_id": str(fight["FightId"]),
+                "live_fight_id": int(fight["FightId"]),
+                "event_date": start.date() if start else None,
+                "fighter_a": _name(red),
+                "fighter_b": _name(blue),
+                "a_id": red.get("FighterId"),
+                "b_id": blue.get("FighterId"),
+                "scheduled_rounds": (fight.get("RuleSet") or {}).get("PossibleRounds"),
+                "pair_key": pair_key(_name(red), _name(blue)),
+            }
+        )
+    schema = {
+        "fight_id": pl.String, "live_fight_id": pl.Int64, "event_date": pl.Date,
+        "fighter_a": pl.String, "fighter_b": pl.String, "a_id": pl.Int64, "b_id": pl.Int64,
+        "scheduled_rounds": pl.Int32, "pair_key": pl.String,
+    }  # fmt: skip
+    return pl.DataFrame(rows, schema=schema)
 
 
 def round_rows(fight: Json, fight_id: str, a_id: int) -> pl.DataFrame:

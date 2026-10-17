@@ -60,3 +60,11 @@ def test_the_card_puts_the_red_corner_first() -> None:
     (row,) = live.card(event).iter_rows(named=True)
     assert (row["fighter_a"], row["a_id"], row["scheduled_rounds"]) == ("Joaquin Buckley", 1, 5)
     assert row["event_date"] == date(2026, 10, 17)
+
+
+def test_the_model_is_not_run_without_a_pre_fight_price_or_a_round() -> None:
+    frame = live.fight_frame("f1", date(2026, 10, 17), 3, None)
+    rounds = live.round_rows(_page(1), "f1", a_id=1)
+    assert live.chances(None, frame, rounds).height == 0  # type: ignore[arg-type]
+    priced = live.fight_frame("f1", date(2026, 10, 17), 3, 0.5)
+    assert live.chances(None, priced, rounds.clear()).height == 0  # type: ignore[arg-type]

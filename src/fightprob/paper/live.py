@@ -25,13 +25,16 @@ spends at most `CAP` dollars on a contract at one round break, paying Kalshi's t
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 import polars as pl
 
 from fightprob.data.names import pair_key
+from fightprob.eval import method as mv
+from fightprob.eval import rounds as rnd
 from fightprob.eval.checkpoints import STAT_COLUMNS
+from fightprob.models.winner import WinnerModels, predict
 
 Json = dict[str, Any]
 
@@ -121,3 +124,38 @@ def round_rows(fight: Json, fight_id: str, a_id: int) -> pl.DataFrame:
 def has_round(rounds: pl.DataFrame, number: int) -> bool:
     """Whether both fighters' statistics for round `number` are there."""
     return rounds.filter(pl.col("round") == number)["side"].n_unique() == 2
+
+
+def fight_frame(
+    fight_id: str, event_date: date, scheduled: int, prior: float | None
+) -> pl.DataFrame:
+    """One fight in the shape `models.winner.predict` reads. The result is not known, so the
+    fight is entered as one fighter A wins after the last round, which keeps every round
+    break as a checkpoint and is never read as an outcome."""
+    return pl.DataFrame(
+        {
+            "fight_id": [fight_id], "event_date": [event_date], "outcome": ["a"],
+            "method_class": ["decision"], "end_round": [scheduled + 1],
+            "scheduled_rounds": [scheduled], "modern_format": [True], "prior": [prior],
+        },
+        schema={
+            "fight_id": pl.String, "event_date": pl.Date, "outcome": pl.String,
+            "method_class": pl.String, "end_round": pl.Int32, "scheduled_rounds": pl.Int32,
+            "modern_format": pl.Boolean, "prior": pl.Float64,
+        },
+    )  # fmt: skip
+
+
+def chances(models: WinnerModels, fight: pl.DataFrame, rounds: pl.DataFrame) -> pl.DataFrame:
+    """Per completed round: the model's `p_sim` (A wins), `p_distance`, `p_decision`, each
+    fighter's decision and finish chances, and `ends_before_<k>`. Only breaks before the
+    last round count: after it the fight goes to the cards. Empty when there is nothing to
+    run the model on (no completed round, or no pre-fight price)."""
+    rounds = rounds.filter(pl.col("round") < fight["scheduled_rounds"][0])
+    if rounds.height == 0 or fight["prior"][0] is None:
+        return pl.DataFrame()
+    predicted = predict(models, fight, rounds).select(
+        "fight_id", "after_round", "p_sim", "p_distance", "p_decision"
+    )
+    risks = rnd.finish_risks(models, fight, rounds).drop("event_date")
+    return mv.leg_chances(predicted).join(risks, on=["fight_id", "after_round"])

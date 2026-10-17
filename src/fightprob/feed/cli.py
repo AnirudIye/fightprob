@@ -11,7 +11,9 @@ from typing import Any
 import polars as pl
 
 from fightprob.feed.delays import FAST_S, MAX_GAP_S, report
+from fightprob.feed.mark import HELP, delays, mark
 from fightprob.feed.watch import (
+    CHANGES,
     IDLE_INTERVAL_S,
     INTERVAL_S,
     MAX_HOURS,
@@ -20,6 +22,7 @@ from fightprob.feed.watch import (
     feed_client,
     find_event,
     folder_for,
+    read_jsonl,
     watch,
 )
 
@@ -115,6 +118,47 @@ def _report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _mark(args: argparse.Namespace) -> int:
+    out = args.out or args.root / f"marks-{date.today().isoformat()}.jsonl"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    print(f"marking into {out} (it adds to what is there)")
+    print(HELP)
+    with out.open("a", encoding="utf-8") as handle:
+        count = mark(input, handle)
+    print(f"{count} marks; after the card: uv run fightprob feed delay --marks {out}")
+    return 0
+
+
+def _delay(args: argparse.Namespace) -> int:
+    marks_file = args.marks
+    if marks_file is None:
+        found = sorted(args.root.glob("marks-*.jsonl"))
+        marks_file = found[-1] if found else None
+    folder = args.folder or _newest(args.root)
+    if marks_file is None or not marks_file.exists() or folder is None:
+        print(f"need a marks file and a recording under {args.root}")
+        return 1
+    table = delays(read_jsonl(marks_file), read_jsonl(folder / CHANGES))
+    with pl.Config(tbl_rows=60, tbl_cols=-1, tbl_width_chars=200, float_precision=1):
+        print(f"{marks_file} against {folder}:")
+        print(table.drop("note"))
+        print(
+            table.drop_nulls("stream_behind_s")
+            .group_by("kind")
+            .agg(
+                marks=pl.len(),
+                stream_behind_s=pl.col("stream_behind_s").median(),
+                feed_behind_s=pl.col("feed_behind_s").median(),
+                stream_vs_feed_s=pl.col("stream_vs_feed_s").median(),
+            )
+            .sort("kind")
+        )
+    unmatched = table["stream_behind_s"].is_null().sum()
+    if unmatched:
+        print(f"{unmatched} marks had no logged moment of their kind within five minutes")
+    return 0
+
+
 def add_commands(groups: Any) -> None:
     feed = groups.add_parser(
         "feed", help="UFC's live feed during a card: when each entry is posted (read-only)"
@@ -156,3 +200,18 @@ def add_commands(groups: Any) -> None:
     report_cmd.add_argument("--root", type=Path, default=DEFAULT_ROOT)
     report_cmd.add_argument("--kalshi", type=Path, default=DEFAULT_KALSHI_DIR)
     report_cmd.set_defaults(func=_report)
+
+    mark_cmd = commands.add_parser(
+        "mark", help="while watching: press Enter as the stream shows each round end"
+    )
+    mark_cmd.add_argument("--out", type=Path, help="marks file (default: one per day)")
+    mark_cmd.add_argument("--root", type=Path, default=DEFAULT_ROOT)
+    mark_cmd.set_defaults(func=_mark)
+
+    delay_cmd = commands.add_parser(
+        "delay", help="how far behind the cage the stream ran, from the marks and the feed"
+    )
+    delay_cmd.add_argument("--marks", type=Path, help="marks file (default: the newest)")
+    delay_cmd.add_argument("--folder", type=Path, help="a recording (default: the newest)")
+    delay_cmd.add_argument("--root", type=Path, default=DEFAULT_ROOT)
+    delay_cmd.set_defaults(func=_delay)

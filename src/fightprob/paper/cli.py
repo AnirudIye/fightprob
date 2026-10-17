@@ -18,7 +18,7 @@ from fightprob.edge.venues import kalshi_open_fights
 from fightprob.eval import distance as dist
 from fightprob.eval import method as mv
 from fightprob.eval import rounds as rnd
-from fightprob.feed.watch import feed_client
+from fightprob.feed.watch import candidate_ids, card_starts, feed_client, fetch, find_event
 from fightprob.markets.kalshi import KalshiPublic
 from fightprob.markets.tape import load_markets, load_trades, markets_frame, trades_frame
 from fightprob.models.winner import WinnerModels, fit_models
@@ -35,6 +35,7 @@ from fightprob.paper.live import (
     chances,
     contracts,
     fight_frame,
+    ladders,
     round_rows,
 )
 from fightprob.paper.settle import load_run, settle, summary, timing
@@ -137,6 +138,65 @@ def _kalshi_contracts(
     )  # fmt: skip
     markets = {series: _open_markets(kalshi, series) for series in PROP_SERIES}
     return contracts(fights, winners, markets)
+
+
+def _check(args: argparse.Namespace) -> int:
+    """Before the card: find it in the feed, match its fights to Kalshi, read a book of each
+    kind, and fit the model the live run will use."""
+    print(PAPER_ONLY)
+    client = feed_client()
+    try:
+        if args.event is not None:
+            poll = fetch(client, args.event)
+            found = (args.event, poll.event) if poll.event else None
+        else:
+            candidates = candidate_ids(args.raw / "ufc_live" / "events")
+            print(
+                f"looking for the next card among {len(candidates)} event ids (one read every 2 s)"
+            )
+            found = find_event(client, candidates)
+    finally:
+        client.close()
+    if found is None:
+        print("no card found in the feed: pass --event")
+        return 1
+    event_id, event = found
+    fights = card(event)
+    due = min(card_starts(event))
+    local = f"{due.astimezone():%a %d %b %H:%M}"
+    print(
+        f"event {event_id}: {event.get('Name')}, first segment due {local} local time "
+        f"({due:%H:%M} UTC), {fights.height} fights"
+    )
+    kalshi = KalshiPublic()
+    try:
+        links, offered = _kalshi_contracts(kalshi, fights)
+        _show_contracts(fights, links, offered)
+        for rule in ("decision", "distance", "lasts"):
+            some = offered.filter(pl.col("rule") == rule)
+            if some.height == 0:
+                print(f"no {rule} contracts found")
+                continue
+            ticker, side = some["ticker"][0], some["side"][0]
+            ladder = ladders(kalshi.orderbook(ticker))[side]
+            best = f"no {side} asks"
+            if ladder:
+                top = ladder[0]
+                best = f"best {side} ask {top.price_e4 / 1e4:.2f} for {top.size_e2 / 100:,.0f}"
+            print(f"book {ticker}: {best}, {len(ladder)} price levels")
+    finally:
+        kalshi.close()
+    event_date = fights["event_date"][0]
+    out = args.out / f"{event_date}-event-{event_id}"
+    started = time.monotonic()
+    cutoff = fit_cutoff(event_date)
+    frozen_models(args.processed, cutoff, out / "models.pkl")
+    seconds = time.monotonic() - started
+    print(
+        f"model fitted on fights before {cutoff} in {seconds:.0f} s, kept in {out / 'models.pkl'}"
+    )
+    print(f"ready. On the night: uv run fightprob feed watch --event {event_id}")
+    return 0
 
 
 def _live(args: argparse.Namespace) -> int:
@@ -399,6 +459,15 @@ def add_commands(groups: Any) -> None:
     rehearse.add_argument("--cap", type=float, default=CAP)
     rehearse.add_argument("--verbose", action="store_true", help="print every round break")
     rehearse.set_defaults(func=_rehearse)
+
+    check = commands.add_parser(
+        "check", help="before a card: find it, match its fights to Kalshi, fit the model"
+    )
+    check.add_argument("--event", type=int, help="the feed's event id (default: find the next)")
+    check.add_argument("--raw", type=Path, default=DEFAULT_RAW)
+    check.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    check.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED)
+    check.set_defaults(func=_check)
 
     settle_cmd = commands.add_parser("settle", help="settle a paper run on Kalshi's results")
     settle_cmd.add_argument("--folder", type=Path, help="a run (default: the newest)")

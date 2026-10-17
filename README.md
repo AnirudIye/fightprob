@@ -371,6 +371,34 @@ against finishes pays little (+4% on every one, +14% from ten points). Seven of 
 positive. Both decisions together are the distance bet, so this is the same bias a third time,
 on the same fights, with more room to trade.
 
+### Paper trading during a card
+
+`fightprob paper live` runs the three in-fight rules above during a real card, on paper. It
+reads the recorder's log (`fightprob feed watch`), and 30 s after each round's bell, with the
+fight still on, it reads that fight's round statistics from UFC's live feed, runs the model
+(fitted once before the card and kept on disk), reads the Kalshi order books of the fight's
+decision, distance and round-of-finish contracts, and writes a simulated buy wherever the
+model is ten points or more above the ask: the displayed asks are taken cheapest first, at
+most $500 a contract a break, with Kalshi's taker fee. Every "order" is a line in a file;
+Kalshi is read through its public API, which has no way to place one. A round that ended with
+time on the clock, a logged "fight over" or a result on the fight's page stops it from acting.
+
+Checked before use: the feed's round statistics equal the official ones the model was
+trained on in all 41,680 fighter-rounds where both exist, for all 16 statistics, and on last
+Saturday's card (`paper rehearse --event 1344`) the model gave the same probabilities from
+either source (largest difference 0). The rehearsal replays the saved feed on a simulated
+clock and stands the next 30 s of trades in for the order books. On all 35 cards since
+January 2026 it acted on every one of 524 round breaks 30 s after the bell, with the model
+fitted on fights before each card; its probabilities were within 0.014 of the backtest's on
+average (fitted on other dates), and identical whether read from the feed's statistics or the
+official ones. Its paper buys made $38,803 on $117,288 (+33%; fight-clustered 95% range +11%
+to +55%), and +28% on the fights from April (+4% to +54%, 559 buys of 179 fights): decision
++32%, distance +20%, "lasts" +68%. 20 of the 35 cards made money. The stand-in books are
+trades that went to someone else, so live fills will be smaller and worse; the live run is
+the test of that. `feed mark`
+logs a key press each time a video stream shows a round ending; `feed delay` sets those
+against the feed's cageside times to measure how late the stream is.
+
 ### Every fight, replayed
 
 `uv run fightprob eval dashboard` writes one self-contained page,

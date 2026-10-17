@@ -44,6 +44,8 @@ from fightprob.models.winner import WinnerModels, predict
 
 Json = dict[str, Any]
 
+GAP = 0.10
+CAP = 500.0
 FEED_STATS = {
     "kd": "Knockdowns",
     "sig_landed": "SigStrikesLanded",
@@ -252,3 +254,49 @@ def take(ladder: list[Level], limit: float, cap: float) -> Fill:
         paid += price * count_e2 / COUNT_SCALE
         fee += quadratic_fee_e4(TAKER_RATE_E4, level.price_e4, count_e2) / PRICE_SCALE
     return Fill(contracts, paid, fee)
+
+
+def model_for(contract: Json, chance: Json) -> float | None:
+    """The model's probability that the contract's bought side pays."""
+    if contract["rule"] == "decision":
+        value = chance[f"decision_{contract['fighter']}"]
+    elif contract["rule"] == "distance":
+        value = chance["p_distance"]
+    else:
+        before = chance.get(f"ends_before_{contract['k']}")
+        value = None if before is None else 1 - before
+    return None if value is None else float(value)
+
+
+def decide(
+    chance: Json, after_round: int, offered: list[Json], books: dict[str, Json], *,
+    gap: float = GAP, cap: float = CAP,
+) -> list[Json]:  # fmt: skip
+    """One row per open contract of the fight: the model, the best ask, and what the rule
+    bought (nothing when the ask is not far enough below the model)."""
+    rows = []
+    for contract in offered:
+        if contract["rule"] == "lasts" and contract["k"] < after_round + 2:
+            continue  # decided at this break, or already
+        model = model_for(contract, chance)
+        if model is None or contract["ticker"] not in books:
+            continue
+        ladder = ladders(books[contract["ticker"]])[contract["side"]]
+        fill = take(ladder, model - gap, cap)
+        rows.append(
+            {
+                **{
+                    key: contract[key]
+                    for key in ("fight_id", "rule", "ticker", "side", "fighter", "k")
+                },
+                "after_round": after_round,
+                "model": model,
+                "limit": model - gap,
+                "best_ask": ladder[0].price_e4 / PRICE_SCALE if ladder else None,
+                "best_size": ladder[0].size_e2 / COUNT_SCALE if ladder else None,
+                "contracts": fill.contracts,
+                "paid": fill.paid,
+                "fee": fill.fee,
+            }
+        )
+    return rows

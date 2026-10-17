@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime
+from typing import Any
 
 import polars as pl
 import pytest
@@ -83,6 +84,34 @@ def test_a_take_stops_at_the_limit_and_at_the_cap() -> None:
     assert fill.paid == pytest.approx(100.0, abs=0.01)
     assert fill.fee > 0
     assert live.take(ladder, limit=0.30, cap=100.0).contracts == 0
+
+
+def test_each_rule_reads_its_own_probability_and_closed_rounds_are_skipped() -> None:
+    chance = {
+        "decision_a": 0.5,
+        "decision_b": 0.1,
+        "p_distance": 0.6,
+        "ends_before_3": None,
+        "ends_before_4": 0.2,
+        "ends_before_5": 0.3,
+    }
+    offered: list[dict[str, Any]] = [
+        {
+            "fight_id": "f1",
+            "rule": "decision",
+            "ticker": "D",
+            "side": "yes",
+            "fighter": "a",
+            "k": None,
+        },
+        {"fight_id": "f1", "rule": "lasts", "ticker": "L3", "side": "no", "fighter": None, "k": 3},
+        {"fight_id": "f1", "rule": "lasts", "ticker": "L4", "side": "no", "fighter": None, "k": 4},
+    ]
+    cheap = {"orderbook_fp": {"yes_dollars": [["0.70", "100"]], "no_dollars": [["0.70", "100"]]}}
+    rows = live.decide(chance, 2, offered, {"D": cheap, "L3": cheap, "L4": cheap}, cap=50.0)
+    assert [row["ticker"] for row in rows] == ["D", "L4"]  # k = 3 is settled at this break
+    assert rows[0]["model"] == 0.5 and rows[0]["contracts"] > 0  # ask 0.30 <= 0.5 - 0.1
+    assert rows[1]["model"] == pytest.approx(0.8) and rows[1]["contracts"] > 0  # no at 0.30
 
 
 def test_the_model_is_not_run_without_a_pre_fight_price_or_a_round() -> None:

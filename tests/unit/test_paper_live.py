@@ -1,4 +1,6 @@
-from datetime import UTC, date, datetime
+import json
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import polars as pl
@@ -112,6 +114,46 @@ def test_each_rule_reads_its_own_probability_and_closed_rounds_are_skipped() -> 
     assert [row["ticker"] for row in rows] == ["D", "L4"]  # k = 3 is settled at this break
     assert rows[0]["model"] == 0.5 and rows[0]["contracts"] > 0  # ask 0.30 <= 0.5 - 0.1
     assert rows[1]["model"] == pytest.approx(0.8) and rows[1]["contracts"] > 0  # no at 0.30
+
+
+def _recording(folder: Path, actions: list[tuple[str, int | None, datetime, str | None]]) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / "changes.jsonl").open("w") as handle:
+        for index, (kind, number, moment, left) in enumerate(actions):
+            action = {
+                "ActionId": index,
+                "Type": kind,
+                "RoundNumber": number,
+                "RoundTime": left,
+                "Timestamp": moment.isoformat(),
+            }
+            row = {
+                "seen_ts": (moment + timedelta(seconds=5)).isoformat(),
+                "change": "added",
+                "fight_id": 13300,
+                "key": str(index),
+                "action": action,
+            }
+            handle.write(json.dumps(row) + "\n")
+
+
+def test_the_recording_reveals_entries_only_once_they_are_seen(tmp_path: Path) -> None:
+    _recording(
+        tmp_path,
+        [
+            ("round_start", 1, BELL - timedelta(minutes=5), "5:00"),
+            ("round_end", 1, BELL, "0:00"),
+            ("round_end", 2, BELL + timedelta(minutes=6), "3:10"),
+        ],
+    )
+    recording = live.Recording(tmp_path)
+    recording.update(BELL)
+    assert recording.fight(13300)["bells"] == {}  # the bell is posted 5 s late
+    recording.update(BELL + timedelta(seconds=6))
+    state = recording.fight(13300)
+    assert state["bells"] == {1: BELL} and not state["over"]
+    recording.update(BELL + timedelta(minutes=7))
+    assert recording.fight(13300)["over"]  # round 2 ended with 3:10 left: a finish
 
 
 def test_the_model_is_not_run_without_a_pre_fight_price_or_a_round() -> None:

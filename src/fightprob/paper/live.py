@@ -24,9 +24,11 @@ spends at most `CAP` dollars on a contract at one round break, paying Kalshi's t
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any
 
 import polars as pl
@@ -64,6 +66,9 @@ FEED_STATS = {
     "clinch_landed": "SigClinchStrikesLanded",
     "ground_landed": "SigGroundStrikesLanded",
 }
+OVER = {"fight_over", "fight_complete", "results"}
+# A round logged as ending with more than this left on the clock was a finish.
+EARLY_S = 5
 
 
 def _seconds(value: object) -> int | None:
@@ -75,6 +80,19 @@ def _seconds(value: object) -> int | None:
 
 def _when(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
+
+
+def read_lines(path: Path) -> list[Json]:
+    """A JSONL file's rows; a line cut short by a crash is skipped."""
+    if not path.exists():
+        return []
+    rows = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return rows
 
 
 def _name(fighter: Json) -> str:
@@ -300,3 +318,80 @@ def decide(
             }
         )
     return rows
+
+
+class Recording:
+    """The recorder's log (`changes.jsonl`, `polls.jsonl`), read as it grows. Lines time-
+    stamped after `now` are held back, so a recording made up in advance (the rehearsal)
+    is revealed no faster than a live one."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.entries: dict[tuple[int, str], Json] = {}
+        self._offset = 0
+        self._held: list[Json] = []
+        self._final_at: datetime | None = None
+        self._cache: dict[int, Json] = {}  # per fight, cleared whenever the log changes
+
+    def _read(self, name: str, offset: int) -> tuple[list[Json], int]:
+        path = self.folder / name
+        if not path.exists():
+            return [], offset
+        with path.open("rb") as handle:
+            handle.seek(offset)
+            chunk = handle.read()
+        end = chunk.rfind(b"\n") + 1  # a line still being written waits for the next read
+        rows = []
+        for line in chunk[:end].decode("utf-8").splitlines():
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+        return rows, offset + end
+
+    def update(self, now: datetime) -> None:
+        rows, self._offset = self._read("changes.jsonl", self._offset)
+        self._held += rows
+        due = [row for row in self._held if datetime.fromisoformat(row["seen_ts"]) <= now]
+        self._held = [row for row in self._held if datetime.fromisoformat(row["seen_ts"]) > now]
+        if due:
+            self._cache.clear()
+        for row in due:
+            key = (int(row["fight_id"]), str(row["key"]))
+            if row["change"] == "removed":
+                self.entries.pop(key, None)
+            else:
+                self.entries[key] = row["action"]
+        if self._final_at is None:
+            polls, _ = self._read("polls.jsonl", 0)
+            final = [p for p in polls if p.get("event_status") == "Final"]
+            self._final_at = _when(final[0]["received_ts"]) if final else None
+
+    def final(self, now: datetime) -> bool:
+        return self._final_at is not None and self._final_at <= now
+
+    def fight(self, live_fight_id: int) -> Json:
+        """`bells` (round -> logged end), `first_bell` (round 1's logged start) and `over`:
+        a result or the end of the fight is logged, or a round ended with time left."""
+        if live_fight_id in self._cache:
+            return self._cache[live_fight_id]
+        actions = [a for (fight, _), a in self.entries.items() if fight == live_fight_id]
+        bells = {
+            int(a["RoundNumber"]): datetime.fromisoformat(a["Timestamp"])
+            for a in actions
+            if a.get("Type") == "round_end" and a.get("RoundNumber") and a.get("Timestamp")
+        }
+        starts = [
+            datetime.fromisoformat(a["Timestamp"])
+            for a in actions
+            if a.get("Type") == "round_start" and a.get("RoundNumber") == 1 and a.get("Timestamp")
+        ]
+        over = any(
+            a.get("Type") in OVER
+            or str(a.get("Type", "")).startswith(("unofficial_", "official_"))
+            or (a.get("Type") == "round_end" and (_seconds(a.get("RoundTime")) or 0) > EARLY_S)
+            for a in actions
+        )
+        state = {"bells": bells, "first_bell": min(starts) if starts else None, "over": over}
+        self._cache[live_fight_id] = state
+        return state

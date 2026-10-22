@@ -295,6 +295,10 @@ def _video_positions(args: argparse.Namespace) -> int:
             f"{result['gain_low_s']:.2f} to {result['gain_high_s']:.2f}, resampling fights; "
             f"above zero: {'yes' if result['beats_average'] else 'NO'}): {verdict}"
         )
+        if left_out:
+            print(
+                "left out of the gate: " + "; ".join(f"{v} ({why})" for v, why in left_out.items())
+            )
         return 0 if result["passes"] else 3
     if not fights:
         print(f"no fight with stored poses under {args.derived}; run `video batch` first")

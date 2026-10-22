@@ -178,22 +178,35 @@ def _video_positions(args: argparse.Namespace) -> int:
     dates = dict(fight_dates.select("fight_id", "event_date").iter_rows())
     dated = []
     for folder in sorted(args.derived.iterdir()):
-        if not ((folder / "clock.json").exists() and (folder / "poses.npz").exists()):
+        if not (folder / "clock.json").exists():
             continue
         notes = json.loads((folder / "clock.json").read_text())
+        spans = clock.load_rounds(folder / "clock.json")
+        if not (folder / "poses.npz").exists():
+            if not spans:
+                print(f"{folder.name}: left out ({notes.get('error', 'no clock read')})")
+            continue
         fight_id = notes.get("fight_id")
         official = position.official_seconds(position_rounds, fight_id) if fight_id else None
-        if not notes.get("agrees") or official is None or official.height == 0:
-            print(f"{folder.name}: left out (clock against the record, or no official seconds)")
-            continue
-        lengths = clock.round_lengths(clock.load_rounds(folder / "clock.json"))
-        try:
-            poses = Poses.load(folder / "poses.npz")
-        except ValueError as error:
-            print(f"{folder.name}: left out ({error})")
-            continue
-        watched = position.Watched(folder.name, poses, lengths, official)
-        dated.append((dates[fight_id], watched))
+        reason: str | None
+        if not notes.get("agrees"):
+            reason = "clock against the record"
+        elif official is None or official.height == 0:
+            reason = "no official seconds"
+        else:
+            reason = clock.poorly_read(spans)
+            if reason is None:
+                try:
+                    poses = Poses.load(folder / "poses.npz")
+                except ValueError as error:
+                    reason = str(error)
+                else:
+                    watched = position.Watched(
+                        folder.name, poses, clock.round_lengths(spans), official
+                    )
+                    dated.append((dates[fight_id], watched))
+        if reason is not None:
+            print(f"{folder.name}: left out ({reason})")
     fights = [fight for _, fight in sorted(dated, key=lambda pair: (pair[0], pair[1].name))]
     if not fights:
         print(f"no fight with stored poses under {args.derived}; run `video batch` first")

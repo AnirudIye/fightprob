@@ -176,15 +176,42 @@ def _video_positions(args: argparse.Namespace) -> int:
     position_rounds = pl.read_parquet(args.processed / "position_rounds.parquet")
     fight_dates = pl.read_parquet(args.processed / "fights.parquet")
     dates = dict(fight_dates.select("fight_id", "event_date").iter_rows())
+
+    def batched(folder: Path) -> bool:
+        """Whether `video batch` is done with a fight: poses stored, or no clock to read."""
+        notes = folder / "clock.json"
+        return (folder / "poses.npz").exists() or (
+            notes.exists() and not json.loads(notes.read_text())["rounds"]
+        )
+
+    wanted: list[str] = []
+    if args.test_part:
+        # The rule as committed, unchanged, on every fight of one part of the split file, once
+        # `video batch` is done with all of them: a gate on whichever fights happen to be done
+        # would be another test. Nothing about the rule is printed before then.
+        parts = dict(pl.read_csv(args.split).select("video_id", "part").iter_rows())
+        wanted = sorted(video for video, part in parts.items() if part == args.test_part)
+        if not wanted:
+            print(f"{args.split} names no fight in part {args.test_part!r}")
+            return 1
+        undone = [video for video in wanted if not batched(args.derived / video)]
+        if undone:
+            print(
+                f"`video batch` is not done with {len(undone)} of the {len(wanted)} fights in "
+                f"part {args.test_part!r} of {args.split}: {', '.join(undone)}"
+            )
+            return 1
+    left_out: dict[str, str] = {}
     dated = []
     for folder in sorted(args.derived.iterdir()):
-        if not (folder / "clock.json").exists():
+        if (wanted and folder.name not in wanted) or not (folder / "clock.json").exists():
             continue
         notes = json.loads((folder / "clock.json").read_text())
         spans = clock.load_rounds(folder / "clock.json")
         if not (folder / "poses.npz").exists():
             if not spans:
-                print(f"{folder.name}: left out ({notes.get('error', 'no clock read')})")
+                left_out[folder.name] = notes.get("error", "no clock read")
+                print(f"{folder.name}: left out ({left_out[folder.name]})")
             continue
         fight_id = notes.get("fight_id")
         official = position.official_seconds(position_rounds, fight_id) if fight_id else None
@@ -206,11 +233,9 @@ def _video_positions(args: argparse.Namespace) -> int:
                     )
                     dated.append((dates[fight_id], watched))
         if reason is not None:
+            left_out[folder.name] = reason
             print(f"{folder.name}: left out ({reason})")
     fights = [fight for _, fight in sorted(dated, key=lambda pair: (pair[0], pair[1].name))]
-    if not fights:
-        print(f"no fight with stored poses under {args.derived}; run `video batch` first")
-        return 1
     shares = position.typical_shares(position_rounds)
 
     def report(
@@ -250,6 +275,30 @@ def _video_positions(args: argparse.Namespace) -> int:
         ):
             print(per_fight)
 
+    if args.test_part:
+        stray = sorted(set(wanted) - set(left_out) - {fight.name for fight in fights})
+        if stray:
+            print(f"poses but no clock notes for {', '.join(stray)}; run `video batch` on them")
+            return 1
+        if not fights:
+            print(f"every fight in part {args.test_part!r} was left out")
+            return 1
+        compared = report(f"the committed rule on part {args.test_part}", fights)
+        table(compared)
+        result = position.gate(compared, shares)
+        verdict = "PASSES" if result["passes"] else "FAILS"
+        print(
+            f"gate on {result['fights']} of {len(wanted)} fights: mean error "
+            f"{result['error_s']:.2f} s a round and state (at most {position.GATE_ERROR_S:g} s: "
+            f"{'met' if result['small_error'] else 'NOT met'}), average-round guess "
+            f"{result['typical_s']:.2f} s, gain {result['gain_s']:.2f} s (95% "
+            f"{result['gain_low_s']:.2f} to {result['gain_high_s']:.2f}, resampling fights; "
+            f"above zero: {'yes' if result['beats_average'] else 'NO'}): {verdict}"
+        )
+        return 0 if result["passes"] else 3
+    if not fights:
+        print(f"no fight with stored poses under {args.derived}; run `video batch` first")
+        return 1
     table(report("default thresholds, every fight", fights))
     if not args.choose:
         return 0
@@ -2176,6 +2225,11 @@ def main(argv: list[str] | None = None) -> int:
         "--choose",
         action="store_true",
         help="choose thresholds on one part of --split and score them on the other",
+    )
+    positions.add_argument(
+        "--test-part",
+        help="score the committed rule on every fight of this part of --split and apply the "
+        "gate (e.g. new); exits 3 when the gate fails",
     )
     positions.set_defaults(func=_video_positions)
 

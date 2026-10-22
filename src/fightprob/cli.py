@@ -218,22 +218,26 @@ def _video_positions(args: argparse.Namespace) -> int:
         )
         return compared
 
-    compared = report("default thresholds, every fight", fights)
-    per_fight = compared.group_by("fight", maintain_order=True).agg(
-        rounds=pl.len(),
-        seen_share=pl.col("seen_share").mean().round(2),
-        error_s=pl.mean_horizontal(
-            [pl.col(f"{name}_error_s").abs() for name in position.STATES.values()]
+    def table(compared: pl.DataFrame) -> None:
+        per_fight = compared.group_by("fight", maintain_order=True).agg(
+            rounds=pl.len(),
+            seen_share=pl.col("seen_share").mean().round(2),
+            error_s=pl.mean_horizontal(
+                [pl.col(f"{name}_error_s").abs() for name in position.STATES.values()]
+            )
+            .mean()
+            .round(1),
+            **{
+                f"{name}_bias_s": pl.col(f"{name}_error_s").mean().round(1)
+                for name in position.STATES.values()
+            },
         )
-        .mean()
-        .round(1),
-        **{
-            f"{name}_bias_s": pl.col(f"{name}_error_s").mean().round(1)
-            for name in position.STATES.values()
-        },
-    )
-    with pl.Config(tbl_rows=-1, tbl_cols=12, tbl_width_chars=160, tbl_hide_dataframe_shape=True):
-        print(per_fight)
+        with pl.Config(
+            tbl_rows=-1, tbl_cols=12, tbl_width_chars=160, tbl_hide_dataframe_shape=True
+        ):
+            print(per_fight)
+
+    table(report("default thresholds, every fight", fights))
     if not args.choose:
         return 0
     # The split file says which fights choose the thresholds and which only score them.

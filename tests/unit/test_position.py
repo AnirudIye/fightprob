@@ -323,6 +323,7 @@ def test_the_gate_is_the_reports_error_and_yardstick_whatever_the_order_of_round
     assert gate(rounds.sample(fraction=1.0, shuffle=True, seed=1), SHARES) == result
     # Seed 0 drawing fights in name order; drawn in the order of a hash, it would differ.
     assert (result["gain_low_s"], result["gain_high_s"]) == pytest.approx((-17 / 3, 122 / 15))
+    assert (result["error_low_s"], result["error_high_s"]) == pytest.approx((3.0, 22 / 3))
 
 
 def test_the_gate_refuses_a_round_with_a_missing_second() -> None:

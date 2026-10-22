@@ -271,8 +271,9 @@ def gate(
 ) -> dict[str, float | bool]:
     """Whether the rule passes on these rounds: mean error at most `GATE_ERROR_S`, and its
     gain over the average round's split (in seconds a round and state) with a 95% interval
-    above zero, resampling fights. Returns the error, the yardstick, the gain, its interval
-    and the verdict, with which of the two parts held. A missing or NaN second raises."""
+    above zero, resampling fights. Returns the error and its interval, the yardstick, the
+    gain and its interval, and the verdict with which of its two parts held. A missing or NaN
+    second raises."""
     columns = list(STATES.values())
     seconds = compared.select(
         [pl.col(f"{name}_error_s").cast(pl.Float64) for name in columns]
@@ -297,14 +298,21 @@ def gate(
     rule, typical = per_fight["rule"].to_numpy(), per_fight["typical"].to_numpy()
     rounds = per_fight["rounds"].to_numpy()
     picks = np.random.default_rng(seed).integers(0, len(rule), size=(GATE_DRAWS, len(rule)))
-    gains = (typical[picks].sum(axis=1) - rule[picks].sum(axis=1)) / rounds[picks].sum(axis=1)
+    drawn = rounds[picks].sum(axis=1)
+    gains = (typical[picks].sum(axis=1) - rule[picks].sum(axis=1)) / drawn
     low, high = (float(q) for q in np.quantile(gains, [0.025, 0.975]))
+    # Not part of the verdict: how far the error itself could move with other fights.
+    error_low, error_high = (
+        float(q) for q in np.quantile(rule[picks].sum(axis=1) / drawn, [0.025, 0.975])
+    )
     error = float(rule.sum() / rounds.sum())
     gain = float((typical.sum() - rule.sum()) / rounds.sum())
     small, better = error <= GATE_ERROR_S, low > 0
     return {
         "fights": len(rule),
         "error_s": error,
+        "error_low_s": error_low,
+        "error_high_s": error_high,
         "typical_s": float(typical.sum() / rounds.sum()),
         "gain_s": gain,
         "gain_low_s": low,

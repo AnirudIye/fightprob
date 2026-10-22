@@ -280,9 +280,12 @@ def _video_positions(args: argparse.Namespace) -> int:
         if stray:
             print(f"poses but no clock notes for {', '.join(stray)}; run `video batch` on them")
             return 1
-        if not fights:
-            print(f"every fight in part {args.test_part!r} was left out")
-            return 1
+        if len(left_out) > position.GATE_MAX_LEFT_OUT or not fights:
+            print(
+                f"INCOMPLETE: {len(left_out)} of the {len(wanted)} fights in part "
+                f"{args.test_part!r} left out, more than {position.GATE_MAX_LEFT_OUT}; no verdict"
+            )
+            return 4
         compared = report(f"the committed rule on part {args.test_part}", fights)
         table(compared)
         print(
@@ -2271,7 +2274,7 @@ def main(argv: list[str] | None = None) -> int:
     positions.add_argument(
         "--test-part",
         help="score the committed rule on every fight of this part of --split and apply the "
-        "gate (e.g. new); exits 3 when the gate fails",
+        "gate (e.g. new); exits 3 when the gate fails and 4 when too many fights are left out",
     )
     positions.set_defaults(func=_video_positions)
 

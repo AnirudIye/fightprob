@@ -264,6 +264,9 @@ def typical_shares(position_rounds: pl.DataFrame) -> dict[str, float]:
 GATE_ERROR_S = 15.0
 # ... and its gain over guessing the average round above zero across the fights' resampling.
 GATE_DRAWS = 2000
+# Added at about 14:10 the same day, after 25 of them had poses and before any was scored:
+# more fights than this left out (for any reason `video positions` gives) and no verdict.
+GATE_MAX_LEFT_OUT = 5
 
 
 def gate(

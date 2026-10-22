@@ -311,6 +311,20 @@ def test_the_interval_resamples_whole_fights_not_rounds() -> None:
     assert result["gain_low_s"] == pytest.approx(-8.0) and not result["passes"]
 
 
+def test_the_gate_is_the_reports_error_and_yardstick_whatever_the_order_of_rounds() -> None:
+    rounds = pl.DataFrame(
+        [_compared(f"a{n}", *NEAR) for n in range(4)]
+        + [_compared(f"b{n}", *OFF) for n in range(8)]
+        + [_compared("a0", (3.0, -2.0, -1.0), (60.0, 30.0, 30.0))]  # a short last round
+    )
+    result = gate(rounds, SHARES)
+    assert result["error_s"] == pytest.approx(mean_absolute_error(rounds))
+    assert result["typical_s"] == pytest.approx(typical_error(rounds, SHARES))
+    assert gate(rounds.sample(fraction=1.0, shuffle=True, seed=1), SHARES) == result
+    # Seed 0 drawing fights in name order; drawn in the order of a hash, it would differ.
+    assert (result["gain_low_s"], result["gain_high_s"]) == pytest.approx((-17 / 3, 122 / 15))
+
+
 def test_the_gate_refuses_a_round_with_a_missing_second() -> None:
     whole = _compared("f1", (6.0, -3.0, -3.0))
     for gap in ({"clinch_error_s": None}, {"official_ground_s": float("nan")}):

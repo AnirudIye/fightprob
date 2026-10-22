@@ -16,7 +16,8 @@ been measured against the live Kalshi and Polymarket prices. The video work has 
 first step, on 30 fights: the fight clock is read off the broadcast (the official
 rounds and finish time on all 30), and the seconds spent at distance, in the clinch and
 on the ground are estimated from pose, to within 11 seconds a round of UFC's own
-figures on fights the thresholds never saw. Where both fighters are in view they are
+figures on fights the thresholds never saw, and 14 seconds on 45 later fights tested once
+against a gate fixed in advance. Where both fighters are in view they are
 told apart by two cues that agree 98% of the time, and which of them is the red corner
 was confirmed on 14 fights, by eye and by their stance. A second pass takes the camera's
 movement out, so each fighter's own steps can be measured, and tells two tangled fighters
@@ -454,6 +455,7 @@ that every round splits like the average UFC round.
 | With the referee told from black cloth by its warmth | the 29 other fights | 81 | 18.5 s | 66.8 s |
 | Thresholds chosen on 15 fights | those 15 | 50 | 8.7 s | 68.5 s |
 | The same thresholds | **the 15 fights kept apart** | 36 | **11.3 s** | 61.7 s |
+| The same, unchanged, tested once | **45 later fights** | 106 | **13.6 s** | 60.9 s |
 
 The first version did not survive other fights: 10 seconds on the fight it was written
 on, 29 on the rest. Its worst case was `-Dkp5HBB9qw`, where both fighters' stored colours
@@ -473,6 +475,23 @@ the clinch and 8.5 for the ground. The middle fight is off by 5 seconds and the 
 by 34; 69% of the figures are within 10 seconds and 82% within 20. All thirty fights
 are from five months of 2025 with the same broadcast graphics, so older fights are
 untested, and the clinch is the weakest of the three.
+
+**A clean test on 49 later fights.** The rule was then run once, unchanged, on 49
+market-era fights it had never seen (October 2025 to July 2026, the `new` part of the split
+file), against a gate written before any of them was processed: a mean error of at most 15
+seconds per round and state, and a gain over the average-round guess whose 95% interval,
+resampling whole fights, is above zero. A fight whose clock could not be read, or
+disagreed with the record, is left out by name, and more than five left out would have
+meant no verdict; four were (two clocks never found, two against the record).
+`uv run fightprob video positions --test-part new` reproduces it. It passed: 13.6 seconds
+on 45 fights against 60.9 for the average-round guess, though the error's own interval
+(10.3 to 17.3) does not show it to be under 15. The clinch is the weak state, at 17.6
+seconds: the rule counts about 9 seconds a round too few, because a clinched pair seen as
+two boxes is read as distance, and rounds that UFC scored 30% clinch or more are off by 33
+seconds. These fights had more clinch than the first thirty; a model of the error fitted
+on those thirty put them at 12.5 seconds before the run. Fights in which neither fighter
+appeared among the first thirty did worse (16.1 seconds on 29) than those with one who
+did (9.7 on 16).
 
 **Which fighter is which.** Colour in a single frame cannot say: a spot on the hip
 lands on skin as often as on cloth, and on two fights out of four it separated the
@@ -576,6 +595,7 @@ uv run fightprob video benchmark FILE  # how long one fight takes to process
 uv run fightprob video timeline FILE   # rounds from the fight clock; seconds in each position
 uv run fightprob video batch           # the clock and poses of every video in data/video
 uv run fightprob video positions --choose  # thresholds chosen on some fights, scored on others
+uv run fightprob video positions --test-part new  # the committed rule once on unseen fights, with its gate
 uv run fightprob video identity        # which fighter is which, by shorts and by glove tape
 uv run fightprob video second          # second pass: camera motion, tangled fighters told apart
 uv run fightprob video moves           # forward movement and who is on top, against the record

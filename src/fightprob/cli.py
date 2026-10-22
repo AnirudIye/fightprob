@@ -295,6 +295,10 @@ def _video_positions(args: argparse.Namespace) -> int:
             f"{result['gain_low_s']:.2f} to {result['gain_high_s']:.2f}, resampling fights; "
             f"above zero: {'yes' if result['beats_average'] else 'NO'}): {verdict}"
         )
+        print(
+            f"the error's own 95% interval, resampling fights (not part of the verdict): "
+            f"{result['error_low_s']:.2f} to {result['error_high_s']:.2f} s"
+        )
         if left_out:
             print(
                 "left out of the gate: " + "; ".join(f"{v} ({why})" for v, why in left_out.items())

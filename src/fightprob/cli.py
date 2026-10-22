@@ -136,6 +136,8 @@ def _video_batch(args: argparse.Namespace) -> int:
             spans, readings = clock.fight_clock(samples)
         except ValueError as error:
             print(f"{video.stem}: {error}", flush=True)
+            # Noted, so that a test over a set of fights counts this one as left out.
+            clock.save_rounds(out / "clock.json", [], video_id=video.stem, error=str(error))
             continue
         fight = _listed_fight(video.stem, args.manifest, args.processed)
         agrees = fight is not None and _clock_agrees(spans, fight)

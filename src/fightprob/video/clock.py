@@ -384,6 +384,35 @@ def round_lengths(spans: Sequence[RoundSpan]) -> dict[int, float]:
     }
 
 
+# The record checks a reading only by its number of rounds and the last one's length, which
+# an edited upload can pass. A round is trusted when its clock was read over most of it, from
+# near the bell, and, unless it was the last, down to its final seconds.
+READ_SHARE = 0.9
+FIRST_READING_S = 20.0
+LAST_READING_S = 5
+
+
+def poorly_read(spans: Sequence[RoundSpan]) -> str | None:
+    """Why some round's clock was read over too little of it to trust its seconds, or None."""
+    lengths = round_lengths(spans)
+    for span in spans:
+        reads = sorted(
+            (part.first_s - part.start_s, part.last_s - part.start_s) for part in span.stretches
+        )
+        covered = reach = 0.0
+        for low, high in reads:  # the clock time read, counting overlaps between stretches once
+            covered += max(0.0, high - max(low, reach))
+            reach = max(reach, high)
+        share = min(covered / max(lengths[span.number], 1.0), 1.0)
+        if share < READ_SHARE:
+            return f"round {span.number} read over {share:.0%} of its clock"
+        if reads[0][0] > FIRST_READING_S:
+            return f"round {span.number} first read {reads[0][0]:.0f} s after the bell"
+        if span.number < len(spans) and span.lowest_remaining > LAST_READING_S:
+            return f"round {span.number} read down to {span.lowest_remaining} s only"
+    return None
+
+
 def save_rounds(path: Path, spans: Sequence[RoundSpan], **notes: object) -> None:
     """Write the rounds as JSON, with whatever else is worth keeping beside them."""
     path.parent.mkdir(parents=True, exist_ok=True)

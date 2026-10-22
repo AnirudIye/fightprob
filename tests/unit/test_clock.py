@@ -17,6 +17,7 @@ from fightprob.video.clock import (
     learn_digits,
     load_rounds,
     locate,
+    poorly_read,
     read_clock,
     read_digit,
     round_lengths,
@@ -221,6 +222,21 @@ def test_only_the_last_round_can_be_short_and_rounds_survive_a_round_trip(tmp_pa
     assert load_rounds(stored) == spans
     notes = json.loads(stored.read_text())
     assert notes["video_id"] == "abc" and notes["agrees"] is True
+
+
+def test_a_round_read_over_too_little_of_its_clock_is_not_trusted() -> None:
+    whole = find_rounds([*_countdown(10.0, 300, 0), *_countdown(322.0, 300, 120)])
+    assert poorly_read(whole) is None
+    # An edited upload: the first round's bar is seen only from 4:00 down to 1:00.
+    cut = find_rounds([*_countdown(10.0, 240, 60), *_countdown(322.0, 300, 120)])
+    assert poorly_read(cut) == "round 1 read over 60% of its clock"
+    # Seen from 4:30 to the horn: 90% of it, but first read half a minute in.
+    late = find_rounds([*_countdown(10.0, 270, 0), *_countdown(322.0, 300, 120)])
+    assert poorly_read(late) == "round 1 first read 30 s after the bell"
+    # Read from the bell, but the fight went on and this round was never read below 0:08.
+    early = find_rounds([*_countdown(10.0, 300, 8), *_countdown(322.0, 300, 120)])
+    assert poorly_read(early) == "round 1 read down to 8 s only"
+    assert poorly_read(early[:1]) is None  # as the last round, it ended at 0:08
 
 
 def test_fight_clock_reads_a_whole_synthetic_fight() -> None:

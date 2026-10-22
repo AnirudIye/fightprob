@@ -326,6 +326,18 @@ def gate(
     }
 
 
+def at_average_round(official: pl.DataFrame, shares: dict[str, float]) -> pl.DataFrame:
+    """UFC's rounds with the average round's split for an estimate: a fight the rule could not
+    read, counted as if the rule knew nothing of it, so that leaving it out cannot flatter."""
+    length = pl.sum_horizontal([pl.col(f"official_{name}_s") for name in STATES.values()])
+    return official.with_columns(
+        **{
+            f"{name}_error_s": length * shares[name] - pl.col(f"official_{name}_s")
+            for name in STATES.values()
+        }
+    )
+
+
 def typical_error(official: pl.DataFrame, shares: dict[str, float]) -> float:
     """The mean error of guessing every round splits like the average round: a yardstick."""
     columns = [pl.col(f"official_{name}_s") for name in STATES.values()]

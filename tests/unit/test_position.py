@@ -29,6 +29,7 @@ from fightprob.video.position import (
     UNSEEN,
     Thresholds,
     Watched,
+    at_average_round,
     choose,
     compare,
     errors,
@@ -334,6 +335,18 @@ def test_the_bar_is_at_most_fifteen_seconds_and_the_gain_must_be_above_zero() ->
     # The rule exactly as far off as the average round, on every fight: no gain at all.
     level = pl.DataFrame([_compared(f"f{n}", (30.0, -15.0, -15.0)) for n in range(12)])
     assert gate(level, SHARES)["gain_low_s"] == 0.0 and not gate(level, SHARES)["beats_average"]
+
+
+def test_a_fight_left_out_counts_as_the_average_round() -> None:
+    official = pl.DataFrame([_compared("f1", (0.0, 0.0, 0.0))]).drop(
+        "distance_error_s", "clinch_error_s", "ground_error_s"
+    )
+    filled = at_average_round(official, SHARES)
+    assert filled.row(0, named=True) == {
+        **_compared("f1", (-30.0, 15.0, 15.0)),  # guesses 150 / 75 / 75 against 180 / 60 / 60
+    }
+    result = gate(filled, SHARES)
+    assert result["error_s"] == pytest.approx(result["typical_s"]) and result["gain_s"] == 0.0
 
 
 def test_the_gate_refuses_a_round_with_a_missing_second() -> None:

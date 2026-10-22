@@ -337,8 +337,28 @@ def _video_positions(args: argparse.Namespace) -> int:
             f"{result['error_low_s']:.2f} to {result['error_high_s']:.2f} s"
         )
         if left_out:
+            # The same gate with each fight left out as if the rule knew nothing of it, so that
+            # leaving a fight out cannot be what carries the verdict.
             print(
                 "left out of the gate: " + "; ".join(f"{v} ({why})" for v, why in left_out.items())
+            )
+            ids = dict(pl.read_csv(args.split).select("video_id", "fight_id").iter_rows())
+            columns = ["fight", *(f"official_{n}_s" for n in position.STATES.values())]
+            columns += [f"{name}_error_s" for name in position.STATES.values()]
+            filled = [
+                position.at_average_round(
+                    position.official_seconds(position_rounds, ids[video]), shares
+                ).select(pl.lit(video).alias("fight"), pl.all())
+                for video in left_out
+            ]
+            fuller = position.gate(
+                pl.concat([compared.select(columns), *(f.select(columns) for f in filled)]), shares
+            )
+            print(
+                f"counting them at the average round's error (not the verdict): mean error "
+                f"{fuller['error_s']:.2f} s (at most {position.GATE_ERROR_S:g} s: "
+                f"{'met' if fuller['small_error'] else 'NOT met'}), gain 95% from "
+                f"{fuller['gain_low_s']:.2f} s: {'PASSES' if fuller['passes'] else 'FAILS'}"
             )
         return 0 if result["passes"] else 3
     if not fights:

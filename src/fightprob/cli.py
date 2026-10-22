@@ -285,6 +285,13 @@ def _video_positions(args: argparse.Namespace) -> int:
             return 1
         compared = report(f"the committed rule on part {args.test_part}", fights)
         table(compared)
+        print(
+            "bias by state (rule minus UFC, s a round): "
+            + ", ".join(
+                f"{name} {compared[f'{name}_error_s'].to_numpy().mean():+.1f}"
+                for name in position.STATES.values()
+            )
+        )
         result = position.gate(compared, shares)
         verdict = "PASSES" if result["passes"] else "FAILS"
         print(

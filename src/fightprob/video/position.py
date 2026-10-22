@@ -272,8 +272,14 @@ def gate(
     """Whether the rule passes on these rounds: mean error at most `GATE_ERROR_S`, and its
     gain over the average round's split (in seconds a round and state) with a 95% interval
     above zero, resampling fights. Returns the error, the yardstick, the gain, its interval
-    and the verdict."""
+    and the verdict. A missing or NaN second raises."""
     columns = list(STATES.values())
+    seconds = compared.select(
+        [pl.col(f"{name}_error_s").cast(pl.Float64) for name in columns]
+        + [pl.col(f"official_{name}_s").cast(pl.Float64) for name in columns]
+    ).to_numpy()
+    if not np.isfinite(seconds).all():
+        raise ValueError("a round compared has a missing second; the gate needs every state")
     length = pl.sum_horizontal([pl.col(f"official_{name}_s") for name in columns])
     per_round = compared.select(
         "fight",

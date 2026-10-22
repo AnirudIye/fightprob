@@ -283,6 +283,13 @@ def test_the_gate_needs_a_small_error_and_a_gain_over_the_average_round() -> Non
     assert result["passes"]
 
 
+def test_the_gate_refuses_a_round_with_a_missing_second() -> None:
+    whole = _compared("f1", (6.0, -3.0, -3.0))
+    for gap in ({"clinch_error_s": None}, {"official_ground_s": float("nan")}):
+        with pytest.raises(ValueError, match="missing second"):
+            gate(pl.DataFrame([whole, {**whole, "fight": "f2", **gap}]), SHARES)
+
+
 def test_patch_colour_is_the_median_inside_the_keypoints() -> None:
     frame = np.zeros((200, 200, 3), np.uint8)
     frame[100:160, 50:110] = (200, 40, 10)  # a blue pair of shorts

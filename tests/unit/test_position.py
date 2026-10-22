@@ -326,6 +326,16 @@ def test_the_gate_is_the_reports_error_and_yardstick_whatever_the_order_of_round
     assert (result["error_low_s"], result["error_high_s"]) == pytest.approx((3.0, 22 / 3))
 
 
+def test_the_bar_is_at_most_fifteen_seconds_and_the_gain_must_be_above_zero() -> None:
+    at_bar = pl.DataFrame(
+        [_compared(f"f{n}", (22.5, -11.25, -11.25), (300.0, 0.0, 0.0)) for n in range(12)]
+    )
+    assert gate(at_bar, SHARES)["error_s"] == 15.0 and gate(at_bar, SHARES)["passes"]
+    # The rule exactly as far off as the average round, on every fight: no gain at all.
+    level = pl.DataFrame([_compared(f"f{n}", (30.0, -15.0, -15.0)) for n in range(12)])
+    assert gate(level, SHARES)["gain_low_s"] == 0.0 and not gate(level, SHARES)["beats_average"]
+
+
 def test_the_gate_refuses_a_round_with_a_missing_second() -> None:
     whole = _compared("f1", (6.0, -3.0, -3.0))
     for gap in ({"clinch_error_s": None}, {"official_ground_s": float("nan")}):

@@ -272,7 +272,7 @@ def gate(
     """Whether the rule passes on these rounds: mean error at most `GATE_ERROR_S`, and its
     gain over the average round's split (in seconds a round and state) with a 95% interval
     above zero, resampling fights. Returns the error, the yardstick, the gain, its interval
-    and the verdict. A missing or NaN second raises."""
+    and the verdict, with which of the two parts held. A missing or NaN second raises."""
     columns = list(STATES.values())
     seconds = compared.select(
         [pl.col(f"{name}_error_s").cast(pl.Float64) for name in columns]
@@ -301,13 +301,17 @@ def gate(
     low, high = (float(q) for q in np.quantile(gains, [0.025, 0.975]))
     error = float(rule.sum() / rounds.sum())
     gain = float((typical.sum() - rule.sum()) / rounds.sum())
+    small, better = error <= GATE_ERROR_S, low > 0
     return {
+        "fights": len(rule),
         "error_s": error,
         "typical_s": float(typical.sum() / rounds.sum()),
         "gain_s": gain,
         "gain_low_s": low,
         "gain_high_s": high,
-        "passes": error <= GATE_ERROR_S and low > 0,
+        "small_error": small,
+        "beats_average": better,
+        "passes": small and better,
     }
 
 

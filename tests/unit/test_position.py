@@ -272,15 +272,34 @@ def _compared(
 
 
 SHARES = {"distance": 0.5, "clinch": 0.25, "ground": 0.25}  # 150 / 75 / 75 of a 300 s round
+NEAR = ((0.0, 0.0, 0.0), (180.0, 60.0, 60.0))  # the average round misses by 20 s, the rule by 0
+OFF = ((12.0, -6.0, -6.0), (150.0, 75.0, 75.0))  # the average round is exact, the rule off by 8
 
 
 def test_the_gate_needs_a_small_error_and_a_gain_over_the_average_round() -> None:
     good = pl.DataFrame([_compared(f"f{n}", (6.0, -3.0, -3.0)) for n in range(12)])
     result = gate(good, SHARES)
-    assert result["error_s"] == pytest.approx(4.0)
+    assert result["fights"] == 12 and result["error_s"] == pytest.approx(4.0)
     assert result["typical_s"] == pytest.approx(20.0)  # misses by 30, 15 and 15
     assert result["gain_s"] == pytest.approx(16.0) and result["gain_low_s"] > 0
     assert result["passes"]
+
+
+def test_the_gate_fails_on_either_of_its_two_parts_alone() -> None:
+    # Far better than the average round (which misses 300 / 0 / 0 by 100 s), but 16 s off.
+    wide = pl.DataFrame(
+        [_compared(f"f{n}", (24.0, -12.0, -12.0), (300.0, 0.0, 0.0)) for n in range(12)]
+    )
+    result = gate(wide, SHARES)
+    assert result["error_s"] == pytest.approx(16.0) and not result["small_error"]
+    assert result["beats_average"] and not result["passes"]
+    # Within the bar and better on average, but the gain rests on four fights of twelve.
+    mixed = pl.DataFrame(
+        [_compared(f"a{n}", *NEAR) for n in range(4)] + [_compared(f"b{n}", *OFF) for n in range(8)]
+    )
+    result = gate(mixed, SHARES)
+    assert result["small_error"] and result["gain_s"] == pytest.approx(16 / 12)
+    assert result["gain_low_s"] < 0 < result["gain_high_s"] and not result["passes"]
 
 
 def test_the_gate_refuses_a_round_with_a_missing_second() -> None:

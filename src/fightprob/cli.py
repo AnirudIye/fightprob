@@ -292,6 +292,33 @@ def _video_positions(args: argparse.Namespace) -> int:
                 for name in position.STATES.values()
             )
         )
+        # The error grows with the clinch, so it is shown by how much of the round UFC scored
+        # as clinch: a set heavier in clinch than the fights the rule was chosen on is harder.
+        seconds = [pl.col(f"official_{name}_s") for name in position.STATES.values()]
+        clinch = pl.col("official_clinch_s") / pl.sum_horizontal(seconds)
+        bands = (
+            compared.with_columns(
+                band=pl.when(clinch < 0.1)
+                .then(pl.lit("under 10%"))
+                .when(clinch < 0.3)
+                .then(pl.lit("10 to 30%"))
+                .otherwise(pl.lit("30% or more")),
+                error=pl.mean_horizontal(
+                    [pl.col(f"{name}_error_s").abs() for name in position.STATES.values()]
+                ),
+            )
+            .group_by("band")
+            .agg(rounds=pl.len(), error=pl.col("error").mean())
+        )
+        found = {row["band"]: row for row in bands.iter_rows(named=True)}
+        print(
+            "error by UFC's clinch share of the round: "
+            + ", ".join(
+                f"{band} {found[band]['error']:.1f} s ({found[band]['rounds']} rounds)"
+                for band in ("under 10%", "10 to 30%", "30% or more")
+                if band in found
+            )
+        )
         result = position.gate(compared, shares)
         verdict = "PASSES" if result["passes"] else "FAILS"
         print(

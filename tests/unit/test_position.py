@@ -35,6 +35,7 @@ from fightprob.video.position import (
     estimate,
     fighter_sized,
     frame_states,
+    gate,
     grid,
     mean_absolute_error,
     official_seconds,
@@ -255,6 +256,31 @@ def test_the_average_round_is_the_yardstick_for_an_error() -> None:
     assert shares == pytest.approx({"distance": 500 / 600, "clinch": 0.1, "ground": 40 / 600})
     # Guessing 250 / 30 / 20 for both rounds misses by 50, 30 and 20 seconds each time.
     assert typical_error(official_seconds(rows, "f1"), shares) == pytest.approx(100 / 3)
+
+
+def _compared(
+    fight: str,
+    errors_s: tuple[float, float, float],
+    official_s: tuple[float, float, float] = (180.0, 60.0, 60.0),
+) -> dict[str, object]:
+    """One round with UFC's split as given (180 / 60 / 60 unless said), the rule off by these
+    seconds."""
+    return {"fight": fight, "official_distance_s": official_s[0],
+            "official_clinch_s": official_s[1], "official_ground_s": official_s[2],
+            "distance_error_s": errors_s[0], "clinch_error_s": errors_s[1],
+            "ground_error_s": errors_s[2]}  # fmt: skip
+
+
+SHARES = {"distance": 0.5, "clinch": 0.25, "ground": 0.25}  # 150 / 75 / 75 of a 300 s round
+
+
+def test_the_gate_needs_a_small_error_and_a_gain_over_the_average_round() -> None:
+    good = pl.DataFrame([_compared(f"f{n}", (6.0, -3.0, -3.0)) for n in range(12)])
+    result = gate(good, SHARES)
+    assert result["error_s"] == pytest.approx(4.0)
+    assert result["typical_s"] == pytest.approx(20.0)  # misses by 30, 15 and 15
+    assert result["gain_s"] == pytest.approx(16.0) and result["gain_low_s"] > 0
+    assert result["passes"]
 
 
 def test_patch_colour_is_the_median_inside_the_keypoints() -> None:

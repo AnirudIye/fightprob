@@ -259,6 +259,52 @@ def typical_shares(position_rounds: pl.DataFrame) -> dict[str, float]:
     return {name: totals[f"{name}_s"][0] / whole for name in STATES.values()}
 
 
+# The test a rule faces on fights it has never seen, written at 11:09 on 22 October 2026 before
+# any of them was processed: its mean error at most this many seconds a round and state ...
+GATE_ERROR_S = 15.0
+# ... and its gain over guessing the average round above zero across the fights' resampling.
+GATE_DRAWS = 2000
+
+
+def gate(
+    compared: pl.DataFrame, shares: dict[str, float], *, seed: int = 0
+) -> dict[str, float | bool]:
+    """Whether the rule passes on these rounds: mean error at most `GATE_ERROR_S`, and its
+    gain over the average round's split (in seconds a round and state) with a 95% interval
+    above zero, resampling fights. Returns the error, the yardstick, the gain, its interval
+    and the verdict."""
+    columns = list(STATES.values())
+    length = pl.sum_horizontal([pl.col(f"official_{name}_s") for name in columns])
+    per_round = compared.select(
+        "fight",
+        rule=pl.mean_horizontal([pl.col(f"{name}_error_s").abs() for name in columns]),
+        typical=pl.mean_horizontal(
+            [(length * shares[name] - pl.col(f"official_{name}_s")).abs() for name in columns]
+        ),
+    )
+    # Sorted, so that the same seed resamples the same fights whatever the rows' order.
+    per_fight = (
+        per_round.group_by("fight")
+        .agg(rule=pl.col("rule").sum(), typical=pl.col("typical").sum(), rounds=pl.len())
+        .sort("fight")
+    )
+    rule, typical = per_fight["rule"].to_numpy(), per_fight["typical"].to_numpy()
+    rounds = per_fight["rounds"].to_numpy()
+    picks = np.random.default_rng(seed).integers(0, len(rule), size=(GATE_DRAWS, len(rule)))
+    gains = (typical[picks].sum(axis=1) - rule[picks].sum(axis=1)) / rounds[picks].sum(axis=1)
+    low, high = (float(q) for q in np.quantile(gains, [0.025, 0.975]))
+    error = float(rule.sum() / rounds.sum())
+    gain = float((typical.sum() - rule.sum()) / rounds.sum())
+    return {
+        "error_s": error,
+        "typical_s": float(typical.sum() / rounds.sum()),
+        "gain_s": gain,
+        "gain_low_s": low,
+        "gain_high_s": high,
+        "passes": error <= GATE_ERROR_S and low > 0,
+    }
+
+
 def typical_error(official: pl.DataFrame, shares: dict[str, float]) -> float:
     """The mean error of guessing every round splits like the average round: a yardstick."""
     columns = [pl.col(f"official_{name}_s") for name in STATES.values()]

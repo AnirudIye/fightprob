@@ -345,7 +345,7 @@ def _rehearse(args: argparse.Namespace) -> int:
     event = replay.load_gz(args.raw / "ufc_live" / "events" / f"{args.event}.json.gz")
     delay = timedelta(seconds=args.delay)
     out = run_folder(args.out / f"rehearsal-event-{args.event}", args.model)
-    if args.vision:
+    if args.vision or args.vision_looks:
         out = out.with_name(f"{out.name}-vision")
     for name in RUN_FILES:  # a rehearsal starts afresh; the model is kept
         (out / name).unlink(missing_ok=True)
@@ -385,7 +385,9 @@ def _rehearse(args: argparse.Namespace) -> int:
         replay.tape_trades(winner_trades),
     )
     vision = (
-        stored(args.derived, args.manifest, args.processed / "live_fights.parquet")
+        watched(args.vision_looks, out / "recording" / "changes.jsonl", args.marks)
+        if args.vision_looks
+        else stored(args.derived, args.manifest, args.processed / "live_fights.parquet")
         if args.vision
         else None
     )
@@ -578,6 +580,10 @@ def add_commands(groups: Any) -> None:
         action="store_true",
         help="buy only where the stored video agrees with the feed about the round",
     )
+    rehearse.add_argument(
+        "--vision-looks", type=Path, help="a log of looks, read as `paper live` reads it"
+    )
+    rehearse.add_argument("--marks", type=Path, help="stream marks for --vision-looks")
     rehearse.add_argument("--derived", type=Path, default=DEFAULT_DERIVED)
     rehearse.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     rehearse.set_defaults(func=_rehearse)

@@ -133,7 +133,9 @@ def smooth(states: NDArray[np.int_], window: int) -> NDArray[np.int_]:
     hidden for a moment does not end a clinch. A stretch with no seen frame in reach
     stays unseen.
     """
-    half = max(window // 2, 0)
+    if len(states) == 0:
+        return states.copy()
+    half = max(min(window // 2, (len(states) - 1) // 2), 0)  # never wider than the frames
     counts = np.stack(
         [np.convolve(states == state, np.ones(2 * half + 1), "same") for state in STATES]
     )

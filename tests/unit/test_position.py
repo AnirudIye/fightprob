@@ -185,6 +185,12 @@ def test_smoothing_drops_flickers_and_fills_short_gaps() -> None:
     assert smooth(states, 1).tolist() == states.tolist()
 
 
+def test_smoothing_a_stretch_shorter_than_its_window_keeps_its_length() -> None:
+    short = np.array([DISTANCE, DISTANCE, GROUND, GROUND, GROUND])
+    assert len(smooth(short, 21)) == 5 and (smooth(short, 21) == GROUND).sum() >= 3
+    assert len(smooth(np.array([], int), 21)) == 0
+
+
 def test_seconds_per_round_fill_the_round_from_the_frames_that_were_seen() -> None:
     rounds = [1] * 3000 + [2] * 1000
     poses = _poses([[_someone(LEFT)]] * 4000, rounds)

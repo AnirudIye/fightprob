@@ -40,6 +40,7 @@ from fightprob.paper.live import (
     round_rows,
 )
 from fightprob.paper.settle import load_run, settle, summary, timing
+from fightprob.paper.vision import stored
 
 Json = dict[str, Any]
 
@@ -48,6 +49,8 @@ DEFAULT_OUT = Path("data/paper")
 DEFAULT_PROCESSED = Path("data/processed")
 DEFAULT_KALSHI = Path("data/kalshi")
 DEFAULT_RAW = Path("data/raw")
+DEFAULT_DERIVED = Path("data/video/derived")
+DEFAULT_MANIFEST = Path("corpus/manifest.csv")
 WINNER_SERIES = "KXUFCFIGHT"
 PROP_SERIES = (mv.SERIES, dist.SERIES, rnd.SERIES)
 RUN_FILES = (CHECKPOINTS, ORDERS, "settled.csv")
@@ -341,6 +344,8 @@ def _rehearse(args: argparse.Namespace) -> int:
     event = replay.load_gz(args.raw / "ufc_live" / "events" / f"{args.event}.json.gz")
     delay = timedelta(seconds=args.delay)
     out = run_folder(args.out / f"rehearsal-event-{args.event}", args.model)
+    if args.vision:
+        out = out.with_name(f"{out.name}-vision")
     for name in RUN_FILES:  # a rehearsal starts afresh; the model is kept
         (out / name).unlink(missing_ok=True)
     first, last = replay.write_recording(event, out / "recording", delay)
@@ -378,10 +383,15 @@ def _rehearse(args: argparse.Namespace) -> int:
         replay.tape_books(prop_trades, clock),
         replay.tape_trades(winner_trades),
     )
+    vision = (
+        stored(args.derived, args.manifest, args.processed / "live_fights.parquet")
+        if args.vision
+        else None
+    )
     trader = Trader(
         Recording(out / "recording"), fights, links, offered, models, sources, out,
         gap=args.gap, cap=args.cap, budget=args.budget, reserve_main=args.reserve_main,
-        log=print if args.verbose else lambda _: None,
+        vision=vision, log=print if args.verbose else lambda _: None,
     )  # fmt: skip
     while clock.now <= last + timedelta(minutes=10) and not trader.step(clock.now):
         clock.now += timedelta(seconds=1)
@@ -553,6 +563,13 @@ def add_commands(groups: Any) -> None:
     )
     rehearse.add_argument("--model", choices=list(MODELS), default="current")
     rehearse.add_argument("--verbose", action="store_true", help="print every round break")
+    rehearse.add_argument(
+        "--vision",
+        action="store_true",
+        help="buy only where the stored video agrees with the feed about the round",
+    )
+    rehearse.add_argument("--derived", type=Path, default=DEFAULT_DERIVED)
+    rehearse.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     rehearse.set_defaults(func=_rehearse)
 
     check = commands.add_parser(

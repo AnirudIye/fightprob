@@ -27,6 +27,7 @@ corpus = [
 ]
 # Video decoding and pose estimation, all runnable on Apple Silicon.
 video = [
+    "mss>=10.2.0",
     "onnxruntime>=1.19",
     "rtmlib>=0.0.13",
 ]

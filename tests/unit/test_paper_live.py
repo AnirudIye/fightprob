@@ -21,6 +21,9 @@ def _page(rounds: int, red: int = 1, blue: int = 2) -> dict[str, object]:
             "SigStrikesAttempted": 2 * landed,
             "ControlTime": "1:05",
             "SigHeadStrikesLanded": landed - 1,
+            "DistanceTime": "3:00",
+            "ClinchTime": "1:00",
+            "GroundTime": "1:00",
         }
 
     return {
@@ -157,7 +160,10 @@ def test_the_recording_reveals_entries_only_once_they_are_seen(tmp_path: Path) -
 
 
 def _trader(
-    tmp_path: Path, pages: list[dict[str, object] | None], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    pages: list[dict[str, object] | None],
+    monkeypatch: pytest.MonkeyPatch,
+    vision: Any = None,
 ) -> live.Trader:
     _recording(
         tmp_path / "rec",
@@ -224,6 +230,7 @@ def _trader(
         None,  # type: ignore[arg-type]
         sources,
         tmp_path / "out",
+        vision=vision,
         log=lambda _: None,
     )
 
@@ -380,3 +387,49 @@ def test_without_a_main_card_nothing_is_held_back(tmp_path: Path) -> None:
         log=lambda _: None,
     )  # fmt: skip
     assert trader.reserve_main == 0.0 and trader.allowance("p1") == pytest.approx(1000.0)
+
+
+def _seen(clinch_s: float, ground_s: float, late_ground_s: float | None = 0.0) -> dict[str, Any]:
+    return {"round": 1, "distance_s": 300.0 - clinch_s - ground_s, "clinch_s": clinch_s,
+            "ground_s": ground_s, "late_ground_s": late_ground_s}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("seen", "bought", "why"),
+    [
+        (_seen(70.0, 50.0), True, "video agrees"),  # within 35 s of the feed's 60 and 60
+        (_seen(130.0, 60.0), False, "video and feed disagree"),  # 70 s more clinch
+        (_seen(60.0, 60.0, late_ground_s=45.0), False, "round ended on the ground"),
+    ],
+)
+def test_with_vision_a_buy_goes_ahead_only_where_the_video_agrees(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seen: dict[str, Any], bought: bool, why: str
+) -> None:
+    monkeypatch.setattr(live.Trader, "_prior", lambda self, fight_id, first_bell: 0.55)
+    trader = _trader(tmp_path, [_page(1)], monkeypatch, vision=lambda fight, number: seen)
+    trader.step(BELL + timedelta(seconds=30))
+    (order,) = live.read_lines(tmp_path / "out" / live.ORDERS)
+    assert (order["contracts"] > 0) is bought and order.get("blocked", "video agrees") == why
+    (checkpoint,) = live.read_lines(tmp_path / "out" / live.CHECKPOINTS)
+    assert checkpoint["vision"]["why"] == why and checkpoint["vision"]["allows"] is bought
+
+
+def test_with_vision_the_trader_waits_for_the_video_then_holds_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(live.Trader, "_prior", lambda self, fight_id, first_bell: 0.55)
+    answers: list[dict[str, Any] | None] = [None, _seen(60.0, 60.0)]
+    trader = _trader(
+        tmp_path, [_page(1)] * 3, monkeypatch, vision=lambda fight, number: answers.pop(0)
+    )
+    trader.step(BELL + timedelta(seconds=30))  # the stream has not shown the round's end yet
+    assert not (tmp_path / "out" / live.ORDERS).exists()
+    trader.step(BELL + timedelta(seconds=33))
+    (order,) = live.read_lines(tmp_path / "out" / live.ORDERS)
+    assert order["contracts"] > 0
+    # With no video by the deadline, nothing is bought and the reason is kept.
+    late = _trader(tmp_path / "late", [_page(1)] * 60, monkeypatch, vision=lambda f, n: None)
+    for seconds in range(30, 90):
+        late.step(BELL + timedelta(seconds=seconds))
+    (order,) = live.read_lines(tmp_path / "late" / "out" / live.ORDERS)
+    assert order["contracts"] == 0 and order["blocked"] == "no video"

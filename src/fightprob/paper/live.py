@@ -47,6 +47,8 @@ from fightprob.markets.fees import TAKER_RATE_E4, quadratic_fee_e4
 from fightprob.markets.prior import link_kalshi, prefight_prices
 from fightprob.markets.units import COUNT_SCALE, PRICE_SCALE
 from fightprob.models.winner import WinnerModels, predict
+from fightprob.paper.vision import check as vision_check
+from fightprob.paper.vision import feed_seconds
 
 Json = dict[str, Any]
 
@@ -59,6 +61,9 @@ FEE_ROOM = 0.25
 AFTER_BELL = timedelta(seconds=30)
 # The break is a minute long: statistics not posted by then are too late to act on.
 STATS_DEADLINE = timedelta(seconds=55)
+# The vision check waits for the stream to show the round's end; streams run 38 to 60 s
+# behind the cage, so it waits longer than the statistics do.
+VISION_DEADLINE = timedelta(seconds=80)
 RETRY = timedelta(seconds=3)
 # A round break first noticed this long after its bell (a late start) is skipped.
 TOO_LATE = timedelta(seconds=90)
@@ -472,6 +477,9 @@ class Trader:
     cap: float = CAP
     budget: float | None = None
     reserve_main: float = 0.0
+    # The video's summary of a round of a fight (`paper.vision`); when set, a buy goes ahead
+    # only if the video agrees with the feed about the round.
+    vision: Callable[[Json, int], Json | None] | None = None
     log: Callable[[str], None] = print
     priors: dict[str, float | None] = field(default_factory=dict)
     done: dict[tuple[str, int], str] = field(default_factory=dict)
@@ -622,6 +630,13 @@ class Trader:
             self._write(CHECKPOINTS, [{**base, "status": "statistics late"}])
             self.log(f"{fight['fighter_a']} vs {fight['fighter_b']} R{number}: statistics late")
             return "statistics late"
+        sight = None
+        if self.vision is not None:
+            seen = self.vision(fight, number)
+            if seen is None and now - bell < VISION_DEADLINE:
+                self.retry_at[key] = now + RETRY  # the stream runs behind the feed
+                return None
+            sight = vision_check(feed_seconds(page, number), seen)
         frame = fight_frame(
             fight["fight_id"], fight["event_date"], fight["scheduled_rounds"], base["prior"]
         )
@@ -637,7 +652,10 @@ class Trader:
             if contract["rule"] != "lasts" or contract["k"] >= number + 2:
                 books[contract["ticker"]] = self.sources.book(contract["ticker"])
         left = self.allowance(fight["fight_id"])
-        orders = decide(row, number, offered, books, gap=self.gap, cap=self.cap, budget=left)
+        blocked = None if sight is None or sight["allows"] else sight["why"]
+        orders = decide(
+            row, number, offered, books, gap=self.gap, cap=self.cap, budget=left, blocked=blocked
+        )
         cost = sum(order["paid"] + order["fee"] for order in orders)
         self.spent += cost
         self.spent_by_fight[fight["fight_id"]] = (
@@ -650,7 +668,8 @@ class Trader:
         self._write(
             CHECKPOINTS,
             [{**base, "status": "traded", "model": model, "statistics": statistics,
-              "contracts": len(orders), "bought": sum(o["contracts"] > 0 for o in orders)}],
+              "contracts": len(orders), "bought": sum(o["contracts"] > 0 for o in orders),
+              **({"vision": sight} if sight is not None else {})}],
         )  # fmt: skip
         self._report(fight, number, row, orders, now - bell)
         return "traded"

@@ -629,6 +629,9 @@ Every dependency is checked before and after it is installed:
 - `uv.lock` pins each package to a SHA-256 hash, and `uv sync --locked` refuses anything else.
 - `no-build = true`: wheels only, so installing never runs a third-party setup script.
 - `exclude-newer`: only versions that have been public for at least two weeks are resolved.
+  One deliberate exception (`exclude-newer-package`): certifi 2026.10.19, which drops root
+  certificates whose intermediate keys were compromised (GHSA-6q48-6c7w-9gw2). The audit lists
+  it for review on every run instead of passing it silently.
 - `tools/audit_env.py` checks the lock (PyPI-only sources, known advisories including
   malware entries from OSV, release age, project age) and the installed environment
   (installed set matches the lock, every file matches its wheel's RECORD hash, no

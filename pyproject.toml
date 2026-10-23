@@ -47,6 +47,9 @@ default-groups = ["dev", "corpus", "video", "api"]
 # Only resolve package versions that have been public for a while, so a freshly
 # hijacked release has time to be caught and pulled before it can reach this machine.
 exclude-newer = "2026-09-27T00:00:00Z"
+# One exception, deliberate: certifi 2026.10.19 drops the emSign roots whose intermediate keys were
+# compromised (GHSA-6q48-6c7w-9gw2, published 20 October 2026). Nothing else may be newer.
+exclude-newer-package = { certifi = "2026-10-21T00:00:00Z" }
 # Wheels only: installing never runs a third-party setup script.
 no-build = true
 # rtmlib asks for both OpenCV wheels, which install the same cv2/ files over each other.

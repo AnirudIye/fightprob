@@ -330,11 +330,12 @@ def model_for(contract: Json, chance: Json) -> float | None:
 
 def decide(
     chance: Json, after_round: int, offered: list[Json], books: dict[str, Json], *,
-    gap: float = GAP, cap: float = CAP, budget: float | None = None,
+    gap: float = GAP, cap: float = CAP, budget: float | None = None, blocked: str | None = None,
 ) -> list[Json]:  # fmt: skip
     """One row per open contract of the fight: the model, the best ask, and what the rule
     bought (nothing when the ask is not far enough below the model). `budget`, when given,
-    is what may still be spent on the card, fees included: each buy is cut to fit it."""
+    is what may still be spent on the card, fees included: each buy is cut to fit it.
+    `blocked`, when given, is why nothing may be bought at this break (the vision check)."""
     rows = []
     left = budget
     for contract in offered:
@@ -345,6 +346,7 @@ def decide(
             continue
         ladder = ladders(books[contract["ticker"]])[contract["side"]]
         allowed = cap if left is None else min(cap, max(0.0, left - FEE_ROOM) / (1 + FEE_SHARE))
+        allowed = 0.0 if blocked else allowed
         fill = take(ladder, model - gap, allowed) if allowed > 0 else Fill(0.0, 0.0, 0.0)
         before = left
         if left is not None:
@@ -364,6 +366,7 @@ def decide(
                 "paid": fill.paid,
                 "fee": fill.fee,
                 "budget_left": before,
+                **({"blocked": blocked} if blocked else {}),
             }
         )
     return rows
@@ -667,6 +670,8 @@ class Trader:
             bought = (
                 f"BUY {order['contracts']:.0f} for ${order['paid']:.0f}"
                 if order["contracts"] > 0
+                else f"held: {order['blocked']}"
+                if order.get("blocked")
                 else "-"
             )
             self.log(f"    {what:16} model {order['model']:.2f}  {ask:9}  {bought}")

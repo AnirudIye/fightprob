@@ -40,7 +40,7 @@ from fightprob.paper.live import (
     round_rows,
 )
 from fightprob.paper.settle import load_run, settle, summary, timing
-from fightprob.paper.vision import stored
+from fightprob.paper.vision import stored, watched
 
 Json = dict[str, Any]
 
@@ -292,35 +292,36 @@ def _live(args: argparse.Namespace) -> int:
 
     sources = Sources(shared(page), shared(book), shared(trades))
     traders = []
-    for name in args.models:
-        out = run_folder(base, name)
-        models = frozen_models(args.processed, before, out / "models.pkl", MODELS[name])
+
+    def make_trader(name: str, out: Path, model: str, vision: Any = None, **noted: Any) -> Trader:
+        models = frozen_models(args.processed, before, out / "models.pkl", MODELS[model])
         meta = {"event": event.get("Name"), "event_id": event.get("EventId"),
-                "recording": str(folder), "model": name, "hazard_params": MODELS[name],
+                "recording": str(folder), "model": model, "hazard_params": MODELS[model],
                 "gap": args.gap, "cap": args.cap, "budget": args.budget,
                 "reserve_main": args.reserve_main, "fit_before": str(before),
-                "started": datetime.now(UTC).isoformat()}  # fmt: skip
+                "started": datetime.now(UTC).isoformat(), **noted}  # fmt: skip
         (out / "meta.json").write_text(json.dumps(meta, indent=1))
         links.write_csv(out / "links.csv")
         offered.write_csv(out / "contracts.csv")
-        tag = f"[{name}] " if len(args.models) > 1 else ""
+        many = len(args.models) > 1 or args.vision_looks is not None
+        print(f"{name} (fitted on fights before {before}): paper buys into {out}")
+        return Trader(
+            Recording(folder), fights, links, offered, models, sources, out,
+            gap=args.gap, cap=args.cap, budget=args.budget, reserve_main=args.reserve_main,
+            vision=vision, log=tagged(f"[{name}] " if many else ""),
+        )  # fmt: skip
+
+    for name in args.models:
+        traders.append(make_trader(name, run_folder(base, name), name))
+    if args.vision_looks is not None:
+        # The current model, buying only where the video agrees with the feed (paper.vision).
+        out = base.with_name(f"{base.name}-vision")
+        out.mkdir(parents=True, exist_ok=True)
+        seen = watched(args.vision_looks, folder / "changes.jsonl", args.marks)
         traders.append(
-            Trader(
-                Recording(folder),
-                fights,
-                links,
-                offered,
-                models,
-                sources,
-                out,
-                gap=args.gap,
-                cap=args.cap,
-                budget=args.budget,
-                reserve_main=args.reserve_main,
-                log=tagged(tag),
-            )  # fmt: skip
-        )
-        print(f"{name} model (fitted on fights before {before}): paper buys into {out}")
+            make_trader("vision", out, "current", seen, vision_looks=str(args.vision_looks),
+                   marks=str(args.marks) if args.marks else None)
+        )  # fmt: skip
     print(
         f"budget ${args.budget:,.0f} a model, ${args.reserve_main:,.0f} of it kept for the main "
         f"card, at most ${args.cap:,.0f} a contract a round break. Ctrl-C stops it, and running "
@@ -542,6 +543,15 @@ def add_commands(groups: Any) -> None:
         "--models", nargs="+", choices=list(MODELS), default=list(MODELS),
         help="the models to trade on, side by side, each with its own budget",
     )  # fmt: skip
+    live.add_argument(
+        "--vision-looks",
+        type=Path,
+        help="the log of `fightprob video watch`: adds a trader on the current model that buys "
+        "only where the video agrees with the feed",
+    )
+    live.add_argument(
+        "--marks", type=Path, help="the owner's stream marks (`feed mark`), for the stream delay"
+    )
     live.set_defaults(func=_live)
 
     rehearse = commands.add_parser(

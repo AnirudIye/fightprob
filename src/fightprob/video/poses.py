@@ -157,6 +157,37 @@ def load_tools(
     return detect, estimate
 
 
+def pose_frame(
+    frame: NDArray[Any],
+    detect: Callable[[NDArray[Any]], Any],
+    estimate: Callable[..., Any],
+    *,
+    people: int = 3,
+) -> tuple[Array, Array, Array, Array, Array, Array]:
+    """One frame's boxes, keypoints, scores, shorts, upper-body and spot colours for the
+    largest `people` persons; NaN where fewer were found."""
+    boxes = np.full((people, 4), np.nan, np.float32)
+    keypoints = np.full((people, KEYPOINTS, 2), np.nan, np.float32)
+    scores = np.full((people, KEYPOINTS), np.nan, np.float32)
+    shorts = np.full((people, 3), np.nan, np.float32)
+    upper = np.full((people, 3), np.nan, np.float32)
+    spots = np.full((people, len(SPOTS), 3), np.nan, np.float32)
+    found = np.asarray(detect(frame), np.float32).reshape(-1, 4)
+    if len(found):
+        areas = (found[:, 2] - found[:, 0]) * (found[:, 3] - found[:, 1])
+        found = found[np.argsort(-areas)[:people]]
+        points, confidence = estimate(frame, bboxes=found)
+        count = len(found)
+        boxes[:count], keypoints[:count], scores[:count] = found, points, confidence
+        for person in range(count):
+            lower_body = (L_HIP, R_HIP, L_KNEE, R_KNEE)
+            trunk = (L_SHOULDER, R_SHOULDER, L_HIP, R_HIP)
+            shorts[person] = patch_colour(frame, points[person], confidence[person], lower_body)
+            upper[person] = patch_colour(frame, points[person], confidence[person], trunk)
+            spots[person] = spot_colours(frame, points[person], confidence[person], found[person])
+    return boxes, keypoints, scores, shorts, upper, spots
+
+
 def extract(
     video: Path,
     spans: Sequence[RoundSpan],
@@ -185,27 +216,9 @@ def extract(
         ok, frame = capture.retrieve()
         if not ok:
             break
-        boxes = np.full((people, 4), np.nan, np.float32)
-        keypoints = np.full((people, KEYPOINTS, 2), np.nan, np.float32)
-        scores = np.full((people, KEYPOINTS), np.nan, np.float32)
-        shorts = np.full((people, 3), np.nan, np.float32)
-        upper = np.full((people, 3), np.nan, np.float32)
-        spots = np.full((people, len(SPOTS), 3), np.nan, np.float32)
-        found = np.asarray(detect(frame), np.float32).reshape(-1, 4)
-        if len(found):
-            areas = (found[:, 2] - found[:, 0]) * (found[:, 3] - found[:, 1])
-            found = found[np.argsort(-areas)[:people]]
-            points, confidence = estimate(frame, bboxes=found)
-            count = len(found)
-            boxes[:count], keypoints[:count], scores[:count] = found, points, confidence
-            for person in range(count):
-                lower_body = (L_HIP, R_HIP, L_KNEE, R_KNEE)
-                trunk = (L_SHOULDER, R_SHOULDER, L_HIP, R_HIP)
-                shorts[person] = patch_colour(frame, points[person], confidence[person], lower_body)
-                upper[person] = patch_colour(frame, points[person], confidence[person], trunk)
-                spots[person] = spot_colours(
-                    frame, points[person], confidence[person], found[person]
-                )
+        boxes, keypoints, scores, shorts, upper, spots = pose_frame(
+            frame, detect, estimate, people=people
+        )
         rows.append((video_s, where[0], where[1], boxes, keypoints, scores, shorts, upper, spots))
         if log is not None and len(rows) % 2000 == 0:
             log(f"{len(rows)} frames, round {where[0]} at {where[1]:.0f} s")

@@ -168,6 +168,32 @@ def _video_batch(args: argparse.Namespace) -> int:
     return 0
 
 
+def _video_watch(args: argparse.Namespace) -> int:
+    """Look at the screen (or a stored video) about ten times a second during a card and log
+    the state of the fight in each look; only numbers are kept."""
+    from datetime import datetime
+
+    from fightprob.video import live
+    from fightprob.video.poses import load_tools
+
+    # Named by the local date, which does not change during an evening card as UTC's does.
+    out = (
+        args.out or Path("data/video/live") / f"looks-{datetime.now().astimezone():%Y-%m-%d}.jsonl"
+    )
+    grab = live.from_file(args.file, args.rate) if args.file else live.screen(args.screen)
+    detect, estimate = load_tools(args.models)
+    print(f"looking {args.rate:g} times a second; the log is {out}. Ctrl-C stops it")
+    try:
+        looks = live.watch(
+            grab, out, detect, estimate, rate=args.rate, pace=not args.no_pace,
+            seconds=args.minutes * 60 if args.minutes else None, log=print,
+        )  # fmt: skip
+    except KeyboardInterrupt:
+        looks = None
+    print(f"stopped; {'' if looks is None else f'{looks} looks, '}log in {out}")
+    return 0
+
+
 def _video_positions(args: argparse.Namespace) -> int:
     """Seconds in each position from the stored poses of every fight, against UFC's own."""
     from fightprob.video import clock, position
@@ -2253,6 +2279,18 @@ def main(argv: list[str] | None = None) -> int:
     batch.add_argument("--stride", type=int, default=3, help="use every Nth frame")
     batch.add_argument("--refresh", action="store_true", help="redo the stored poses")
     batch.set_defaults(func=_video_batch)
+
+    watch = video_commands.add_parser(
+        "watch", help="during a card: the state of the fight in every look at the screen"
+    )
+    watch.add_argument("--screen", type=int, default=1, help="the display to read (1: main)")
+    watch.add_argument("--file", type=Path, help="read a stored video instead (for testing)")
+    watch.add_argument("--rate", type=float, default=10.0, help="looks a second")
+    watch.add_argument("--minutes", type=float, help="stop after this long")
+    watch.add_argument("--no-pace", action="store_true", help="look as fast as possible")
+    watch.add_argument("--out", type=Path, help="default: data/video/live/looks-DATE.jsonl")
+    watch.add_argument("--models", type=Path, default=DEFAULT_MODELS_DIR)
+    watch.set_defaults(func=_video_watch)
 
     second = video_commands.add_parser(
         "second", help="second pass: camera motion, and tangled fighters told apart"

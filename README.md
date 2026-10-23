@@ -405,6 +405,26 @@ the test of that. `feed mark`
 logs a key press each time a video stream shows a round ending; `feed delay` sets those
 against the feed's cageside times to measure how late the stream is.
 
+### The model checked against the video
+
+A third paper trader (`paper live --vision-looks`) runs the current model but takes a buy only
+where the video agrees with the feed about the round just fought: the video's clinch and ground
+seconds within 35 s of the feed's (about the 95th percentile of the video's single-round error
+on the 30 development fights), the round not ending with 40 s or more of its last minute on the
+ground, and enough of the round seen (looks covering 80% of it, a fighter in view in half of
+them). During a card `fightprob video watch` reads the display showing the stream about ten
+times a second through the same pose model and position rule as the stored videos, and writes
+one line of numbers per look; no frame is kept. A round's stretch of stream is the feed's round
+moved by the stream's delay, from the owner's `feed mark` presses.
+
+Tested before its first card on every past card with a fight that has stored video (39 cards,
+79 fights; `paper rehearse --vision`, no budget), against the same trader without the check,
+on those fights only: the plain trader made +$4,824 on 49 buys, the checked one -$1,157 on 27.
+The 22 buys it held back made +$5,982: +$2,048 in one fight whose stored clock was misread (so
+no video), +$2,951 where the video and the feed disagreed, +$983 where the round ended on the
+ground. Six fights decide it, but where the video disagreed with the feed, the model's buys
+paid. The check is run live as a test, not as an improvement.
+
 ### Every fight, replayed
 
 `uv run fightprob eval dashboard` writes one self-contained page,
@@ -568,6 +588,8 @@ uv run fightprob feed delay            # how far behind the cage the stream ran
 uv run fightprob paper check           # before a card: find it, match its fights to Kalshi, fit the model
 uv run fightprob paper live            # during a card: simulated buys at each round break
 uv run fightprob paper rehearse --event 1344   # the same trader on a past card, from saved data
+uv run fightprob paper rehearse --event 1294 --vision  # with the check against the stored video
+uv run fightprob paper live --vision-looks FILE --marks FILE  # adds the trader checked against the video
 uv run fightprob paper settle          # after a card: each simulated buy settled on Kalshi's result
 uv run fightprob kalshi backfill       # public trade tape for UFC winner markets
 uv run fightprob kalshi backfill --series KXUFCDISTANCE   # and for the distance markets
@@ -594,6 +616,7 @@ uv run fightprob video fetch-models    # pinned pose and person-detector weights
 uv run fightprob video benchmark FILE  # how long one fight takes to process
 uv run fightprob video timeline FILE   # rounds from the fight clock; seconds in each position
 uv run fightprob video batch           # the clock and poses of every video in data/video
+uv run fightprob video watch --screen 1  # during a card: the state of the fight in each look at a display
 uv run fightprob video positions --choose  # thresholds chosen on some fights, scored on others
 uv run fightprob video positions --test-part new  # the committed rule once on unseen fights, with its gate
 uv run fightprob video identity        # which fighter is which, by shorts and by glove tape

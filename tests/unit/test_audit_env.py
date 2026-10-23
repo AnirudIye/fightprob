@@ -69,6 +69,27 @@ def test_lock_checks_flag_bad_sources_fresh_releases_and_source_only_packages() 
     assert "sdist-only 0.1: no wheel" in text
 
 
+def test_a_fresh_release_with_a_deliberate_exception_is_listed_for_review() -> None:
+    report = audit_env.Report()
+    now = datetime.now(UTC)
+    packages = [_locked("certifi", "2026.10.19", age_days=3), _locked("other", "1.0", age_days=3)]
+    audit_env.check_lock(packages, report, now, excepted={"certifi": now + timedelta(days=1)})
+    (failure,) = report.failures
+    assert failure.startswith("other 1.0: released") and failure.endswith("(minimum 14)")
+    (listed,) = report.review
+    assert listed.startswith("certifi 2026.10.19: released") and "exception (to " in listed
+    # An exception that ends before the release does not cover it.
+    late = audit_env.Report()
+    audit_env.check_lock(packages[:1], late, now, excepted={"certifi": now - timedelta(days=5)})
+    assert len(late.failures) == 1
+
+
+def test_the_exceptions_are_read_from_the_lock(tmp_path: Path) -> None:
+    lock = tmp_path / "uv.lock"
+    lock.write_text('[options.exclude-newer-package]\ncertifi = "2026-10-21T00:00:00Z"\n')
+    assert audit_env.read_exceptions(lock) == {"certifi": datetime(2026, 10, 21, tzinfo=UTC)}
+
+
 def test_unlocked_and_mismatched_packages_fail(tmp_path: Path) -> None:
     site = _site(tmp_path)
     _install(site, "extra", "1.0", "X = 1\n")

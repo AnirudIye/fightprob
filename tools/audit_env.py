@@ -103,6 +103,16 @@ def read_overrides(path: Path) -> frozenset[str]:
     return frozenset(normalise(entry["name"]) for entry in manifest.get("overrides", []))
 
 
+def read_exceptions(path: Path) -> dict[str, datetime]:
+    """Packages the project lets be newer than its cutoff, and to when ([tool.uv]
+    exclude-newer-package, as the lock records it)."""
+    options = tomllib.loads(path.read_text()).get("options", {})
+    return {
+        normalise(name): datetime.fromisoformat(until)
+        for name, until in options.get("exclude-newer-package", {}).items()
+    }
+
+
 def read_lock(path: Path) -> list[Package]:
     lock = tomllib.loads(path.read_text())
     packages = []
@@ -127,8 +137,14 @@ def read_lock(path: Path) -> list[Package]:
 
 
 def check_lock(
-    packages: list[Package], report: Report, now: datetime, overridden: frozenset[str] = frozenset()
+    packages: list[Package],
+    report: Report,
+    now: datetime,
+    overridden: frozenset[str] = frozenset(),
+    excepted: dict[str, datetime] | None = None,
 ) -> None:
+    """A fresh release fails, unless the project made a deliberate exception for it; then it
+    is listed for review on every run, so the exception is never silent."""
     for pkg in packages:
         label = f"{pkg.name} {pkg.version}"
         if pkg.wheel_count == 0 and pkg.name in overridden:
@@ -142,7 +158,14 @@ def check_lock(
             report.flag(f"{label}: no upload time recorded in the lock")
         elif (now - pkg.newest_upload).days < MIN_RELEASE_AGE_DAYS:
             age = (now - pkg.newest_upload).days
-            report.fail(f"{label}: released {age} days ago (minimum {MIN_RELEASE_AGE_DAYS})")
+            until = (excepted or {}).get(normalise(pkg.name))
+            if until is not None and pkg.newest_upload <= until:
+                report.flag(
+                    f"{label}: released {age} days ago, allowed by the project's "
+                    f"exclude-newer-package exception (to {until:%Y-%m-%d})"
+                )
+            else:
+                report.fail(f"{label}: released {age} days ago (minimum {MIN_RELEASE_AGE_DAYS})")
 
 
 def check_advisories(packages: list[Package], report: Report) -> None:
@@ -283,7 +306,7 @@ def main() -> int:
     packages = read_lock(args.lock)
     report.note(f"{len(packages)} third-party packages in {args.lock}")
     overridden = read_overrides(args.lock)
-    check_lock(packages, report, now, overridden)
+    check_lock(packages, report, now, overridden, read_exceptions(args.lock))
     installable = [p for p in packages if not (p.wheel_count == 0 and p.name in overridden)]
     if not args.offline:
         check_advisories(installable, report)

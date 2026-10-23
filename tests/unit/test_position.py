@@ -40,6 +40,7 @@ from fightprob.video.position import (
     grid,
     mean_absolute_error,
     official_seconds,
+    round_summary,
     seconds_by_round,
     smooth,
     trunk_lean,
@@ -205,6 +206,19 @@ def test_seconds_per_round_fill_the_round_from_the_frames_that_were_seen() -> No
     assert first["clinch_s"] + first["ground_s"] + first["distance_s"] == pytest.approx(300)
     # The clock says the second round ended after 100 seconds, all of it on the ground.
     assert second["ground_s"] == pytest.approx(100.0) and second["distance_s"] == 0
+
+
+def test_a_round_summary_says_how_the_round_ended() -> None:
+    # Two minutes: the first apart, the last with one fighter down on the mat.
+    apart = [[_someone(LEFT), _someone(RIGHT)]] * 600
+    down = [[_someone(LEFT, lean_deg=85.0)]] * 600
+    summary = round_summary(_poses(apart + down), {1: 120.0}).row(0, named=True)
+    assert summary["distance_s"] == pytest.approx(60.0, abs=1.0)
+    assert summary["ground_s"] == pytest.approx(60.0, abs=1.0)
+    assert summary["late_ground_s"] == pytest.approx(60.0, abs=1.0)
+    # The other way round, the last minute is spent standing apart.
+    summary = round_summary(_poses(down + apart), {1: 120.0}).row(0, named=True)
+    assert summary["late_ground_s"] == pytest.approx(0.0, abs=1.0)
 
 
 def test_estimates_are_compared_with_the_official_seconds() -> None:

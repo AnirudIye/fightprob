@@ -199,15 +199,41 @@ def mean_absolute_error(compared: pl.DataFrame) -> float:
     return float(errors.to_numpy().mean())
 
 
+def smoothed_states(poses: Poses, thresholds: Thresholds | None = None) -> NDArray[np.int_]:
+    """The state of each frame, smoothed over about `smooth_s` seconds."""
+    thresholds = thresholds or Thresholds()
+    step = float(np.median(np.diff(poses.video_s))) if len(poses.video_s) > 1 else 1.0
+    window = max(round(thresholds.smooth_s / step), 1) | 1
+    return smooth(frame_states(poses, thresholds), window)
+
+
 def estimate(
     poses: Poses, lengths: dict[int, float] | None = None, thresholds: Thresholds | None = None
 ) -> pl.DataFrame:
     """Seconds in each state per round from poses alone: frame states, smoothed and summed."""
-    thresholds = thresholds or Thresholds()
-    step = float(np.median(np.diff(poses.video_s))) if len(poses.video_s) > 1 else 1.0
-    window = max(round(thresholds.smooth_s / step), 1) | 1
-    states = smooth(frame_states(poses, thresholds), window)
-    return seconds_by_round(poses, states, lengths)
+    return seconds_by_round(poses, smoothed_states(poses, thresholds), lengths)
+
+
+# The closing stretch of a round that `round_summary` looks at on its own.
+LATE_S = 60.0
+
+
+def round_summary(
+    poses: Poses, lengths: dict[int, float] | None = None, thresholds: Thresholds | None = None
+) -> pl.DataFrame:
+    """What the video saw in each round: the seconds in each state, as `estimate` gives them,
+    and `late_ground_s`, the seconds on the ground in the round's last `LATE_S` (scaled from
+    the frames seen there; null when none was)."""
+    states = smoothed_states(poses, thresholds)
+    seconds = seconds_by_round(poses, states, lengths)
+    late = []
+    for number in seconds["round"].to_list():
+        length = (lengths or {}).get(number, 300.0)
+        window = min(LATE_S, length)
+        inside = (poses.round == number) & (poses.elapsed_s >= length - window)
+        inside &= states != UNSEEN
+        late.append(float((states[inside] == GROUND).mean() * window) if inside.any() else None)
+    return seconds.with_columns(late_ground_s=pl.Series(late, dtype=pl.Float64))
 
 
 @dataclass(frozen=True)

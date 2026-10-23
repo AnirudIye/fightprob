@@ -15,7 +15,15 @@ was scored with them: about the 95th percentile of the video's single-round erro
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
+
+import polars as pl
+
+from fightprob.video import clock, position
+from fightprob.video.poses import Poses
 
 Json = dict[str, Any]
 
@@ -74,3 +82,40 @@ def check(feed: Json | None, seen: Json | None) -> Json:
         "allows": agrees and not ended_down,
         "why": why,
     }
+
+
+def stored(derived: Path, manifest: Path, live_fights: Path) -> Callable[[Json, int], Json | None]:
+    """The video's summary of a round from the stored poses, for a fight of the card (by the
+    feed's fight id), or None when the fight has no video, or a clock that cannot be trusted
+    (against the record, or read over too little of a round)."""
+    to_fight = dict(
+        pl.read_parquet(live_fights)
+        .drop_nulls("fight_id")
+        .select(pl.col("live_fight_id").cast(pl.Int64), "fight_id")
+        .iter_rows()
+    )
+    to_video = dict(pl.read_csv(manifest).select("fight_id", "video_id").iter_rows())
+    cache: dict[int, pl.DataFrame | None] = {}
+
+    def summary(live_fight_id: int) -> pl.DataFrame | None:
+        video = to_video.get(to_fight.get(live_fight_id))
+        folder = derived / str(video)
+        if video is None or not (folder / "poses.npz").exists():
+            return None
+        notes = json.loads((folder / "clock.json").read_text())
+        spans = clock.load_rounds(folder / "clock.json")
+        if not notes.get("agrees") or clock.poorly_read(spans):
+            return None
+        return position.round_summary(Poses.load(folder / "poses.npz"), clock.round_lengths(spans))
+
+    def seen(fight: Json, number: int) -> Json | None:
+        key = int(fight["live_fight_id"])
+        if key not in cache:
+            cache[key] = summary(key)
+        table = cache[key]
+        if table is None:
+            return None
+        rows = table.filter(pl.col("round") == number)
+        return rows.row(0, named=True) if rows.height else None
+
+    return seen

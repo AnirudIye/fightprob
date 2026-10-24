@@ -11,9 +11,28 @@ This is a research project. It places no orders and holds no real money.
 
 ## Status
 
-Data, market backfill and the stats-only winner model are in place, and the model has
-been measured against the live Kalshi and Polymarket prices. The video work has its
-first step, on 30 fights: the fight clock is read off the broadcast (the official
+Frozen for evaluation on 23 October 2026 (data to 10 October 2026). In short:
+
+- **The stats-only winner model** picks the winner at 75.8% of the 1,941 round breaks of the
+  1,000 most recent fights, against 68.1% for the pre-fight favourite and 70.4% for the
+  stat-sheet leader (both gaps exclude zero). Either of its two strongest parts on its own,
+  the simulator or the boosted classifier, does as well as the full stack.
+- **The market is better.** At the bell Kalshi's price is 4.2 points more accurate (1.2 to
+  7.6) on the 814 round breaks it priced, and the round statistics add nothing detectable to it.
+- **Paper trading** on where the model and Kalshi's prop markets disagree (decision, distance,
+  "lasts") made money in backtests and in rehearsals of 35 past cards; the first live paper
+  card (17 October, 12 finishes in 13 fights) lost $774 of $1,000.
+- **Video:** the fight clock, poses and which fighter is which work on broadcast uploads; the
+  position rule (seconds at distance, in the clinch and on the ground) passed a test fixed in
+  advance on 45 unseen fights; a strike spotter learned from UFC's per-round counts did not
+  (no-go on its development fights); the impact head was not started; and a paper trader that
+  buys only where the video agrees with the feed did worse than the plain model on 39 past cards.
+- **Tried and not kept:** judges' known biases, fighters' finish histories and styles, weight
+  class, position times, sportsbook method prices, age and reach. None cleared its bar on
+  validation.
+
+What is built: data, market backfill and the stats-only winner model, measured against the
+live Kalshi and Polymarket prices. The video work's first step ran on 30 fights: the fight clock is read off the broadcast (the official
 rounds and finish time on all 30), and the seconds spent at distance, in the clinch and
 on the ground are estimated from pose, to within 11 seconds a round of UFC's own
 figures on fights the thresholds never saw, and 14 seconds on 45 later fights tested once

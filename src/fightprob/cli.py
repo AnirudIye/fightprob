@@ -838,6 +838,47 @@ def _score_holdout(
     )
 
 
+def _eval_ablation(args: argparse.Namespace) -> int:
+    """The winner model taken apart on the hold-out: every set of its base models, stacked
+    on validation, against the full stack; and the baselines against it."""
+    from fightprob.eval.ablation import ablate, stacked
+    from fightprob.eval.metrics import bootstrap_gap, correct, surprise
+
+    validation, holdout, _, holdout_start, holdout_fights = _score_holdout(
+        args.processed, args.holdout, args.stack_start
+    )
+    names = {"p_sim": "simulator", "p_direct": "direct", "p_logistic": "logistic"}
+    _, full = stacked(validation, holdout, list(names))
+    assert np.allclose(full, holdout["p_stack"].to_numpy()), "the full set is not the stack"
+    table = ablate(validation, holdout, names)
+    print(
+        f"hold-out: the {holdout_fights} most recent fights (from {holdout_start!s}), "
+        f"{holdout.height} round breaks; each set stacked on validation "
+        f"({args.stack_start!s} to {holdout_start!s}); differences against the full stack, "
+        "95% intervals from resampling fights"
+    )
+    for row in table.iter_rows(named=True):
+        print(
+            f"  {row['models']:30} acc {100 * row['accuracy']:.1f}%  ll {row['log_loss']:.4f}  "
+            f"acc {100 * row['accuracy_vs_stack']:+.1f} ({100 * row['accuracy_low']:+.1f} to "
+            f"{100 * row['accuracy_high']:+.1f})  ll {row['log_loss_vs_stack']:+.4f} "
+            f"({row['log_loss_low']:+.4f} to {row['log_loss_high']:+.4f})  weights {row['weights']}"
+        )
+    for label, column in (
+        ("pre-fight favourite", "p_favourite"),
+        ("stat-sheet leader", "p_strike_leader"),
+    ):
+        gap_acc, low_acc, high_acc = bootstrap_gap(holdout, column, "p_stack", correct)
+        line = (
+            f"  {label:30} acc {100 * gap_acc:+.1f} ({100 * low_acc:+.1f} to {100 * high_acc:+.1f})"
+        )
+        if column == "p_favourite":
+            gap_ll, low_ll, high_ll = bootstrap_gap(holdout, column, "p_stack", surprise)
+            line += f"  ll {gap_ll:+.4f} ({low_ll:+.4f} to {high_ll:+.4f})"
+        print(line)
+    return 0
+
+
 def _eval_model(args: argparse.Namespace) -> int:
     """Walk-forward test of the stats-only winner model on the most recent fights."""
     validation, holdout, weights, holdout_start, holdout_fights = _score_holdout(
@@ -2058,6 +2099,17 @@ def main(argv: list[str] | None = None) -> int:
     model_eval.add_argument("--raw", type=Path, default=DEFAULT_RAW_DIR)
     model_eval.add_argument("--refit-months", type=int, help=refit_help)
     model_eval.set_defaults(func=_eval_model)
+
+    ablation_eval = eval_commands.add_parser(
+        "ablation", help="the winner model taken apart: each set of its base models on the hold-out"
+    )
+    ablation_eval.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED_DIR)
+    ablation_eval.add_argument("--holdout", type=int, default=1000, help="most recent N fights")
+    ablation_eval.add_argument(
+        "--stack-start", type=date.fromisoformat, default=date(2021, 1, 1),
+        help="start of the validation stretch that fits the stacks",
+    )  # fmt: skip
+    ablation_eval.set_defaults(func=_eval_ablation)
 
     market_eval = eval_commands.add_parser(
         "market", help="the winner model against the live Kalshi price at round breaks"

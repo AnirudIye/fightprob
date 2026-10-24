@@ -80,6 +80,26 @@ More attempts, and the one change that is kept as an option, are under
 The stat-sheet leader is whoever has landed more significant strikes so far. Reproduce
 with `uv run fightprob eval model` and `uv run fightprob eval baselines`.
 
+### What each part of the model contributes
+
+The stack's weights refitted on the validation period for every set of its three base models,
+and scored on the same 1,941 test round breaks, each against the full stack (95% intervals
+from resampling fights):
+
+| Base models | Accuracy | Log-loss | Log-loss against the stack |
+|---|---|---|---|
+| Simulator + boosted classifier + logistic (the model) | 75.8% | 0.4886 | |
+| Simulator + boosted classifier | 76.0% | 0.4886 | +0.0001 (-0.0030 to +0.0030) |
+| Boosted classifier alone | 75.7% | 0.4858 | -0.0028 (-0.0084 to +0.0028) |
+| Simulator alone | 75.9% | 0.4914 | +0.0028 (-0.0006 to +0.0059) |
+| Logistic alone | 75.1% | 0.5021 | +0.0136 (+0.0048 to +0.0225) |
+| Pre-fight favourite | 68.1% | 0.6087 | +0.1201 (+0.0953 to +0.1463) |
+
+The two strongest parts are interchangeable: the simulator (finish risk and estimated
+scorecards) and the boosted classifier on the state of the fight each match the stack alone,
+and only the logistic regression is clearly weaker. The stack is kept because it was chosen
+on validation and costs nothing. Reproduce with `uv run fightprob eval ablation`.
+
 ### Against the live market
 
 The hard baseline is the Kalshi price at the same moment. UFC's live feed logs the
@@ -619,6 +639,7 @@ uv run fightprob polymarket backfill   # public trade prints for closed fight ma
 uv run fightprob data build            # processed tables under data/processed/
 uv run fightprob eval baselines        # accuracy of the baselines per checkpoint
 uv run fightprob eval model            # walk-forward test of the winner model
+uv run fightprob eval ablation         # each set of the model's base models against the stack
 uv run fightprob eval market           # the model against the live Kalshi price
 uv run fightprob eval venues           # the model beside Kalshi and Polymarket
 uv run fightprob eval fight allen duncan   # one fight, round by round

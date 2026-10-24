@@ -202,6 +202,20 @@ models every six months, instead of freezing them in October 2023, gives 76.0% a
 +2.7). The direction matches validation and the size is within noise, so it is offered
 as an option (`--refit-months 6`), not claimed as a gain.
 
+**Judges, finishes and styles (22 October).** Measured on fights before the test period,
+judges lean a little to a home fighter in front of a crowd (+0.07 in log-odds a round, not
+established; gone in the empty arenas of 2020-21), not at all to the previous round's
+statistical winner, and to the betting favourite about as much as the model already allows;
+and the three judges of a fight lean the same way across its rounds beyond the statistics. None
+of it improved the model on validation: a home-fighter feature (+0.0006 judge-round log-loss), a
+recalibrated favourite (+0.0004), a lean shared across the fight in the decision simulator
+(-0.0058, -0.0162 to +0.0032). Nor did the feed's position times, fighters' finish histories,
+weight class, style profiles (how each wins and loses, pace, submission attempts, takedown
+defence) or matchup terms improve whether a fight goes the distance; weight class came closest
+(-0.005, -0.013 to +0.003). Any added column costs this boosted model a little on its own (a
+placebo of 14 noise columns: +0.003 to +0.009), so styles, about 0.01 better than noise on the
+winner, may carry some information without beating the model.
+
 A model that also reads the Kalshi price does beat the current model on new fights.
 With weights fitted on fights before April 2026 (0.95 on the price at the bell, 0.42 on
 the model) and scored on the 202 fights after: 78.0% against 73.0% (+5.0 points,
@@ -444,6 +458,37 @@ the test of that. `feed mark`
 logs a key press each time a video stream shows a round ending; `feed delay` sets those
 against the feed's cageside times to measure how late the stream is.
 
+### The first live paper card (17 October)
+
+Both models ran on paper through a 13-fight card with $1,000 each, $400 of it kept for the main
+card. Every system worked: 10,294 reads of the feed (21 HTTP 502s, recovered), round ends posted
+a median 9 s after the cageside time, all 12 round breaks traded 30 to 32 s after the bell.
+The card was the rules' worst case: 12 of 13 fights were finishes, five of them in the last
+minute of a round. Both models made the same 23 buys and won 4: -$774 on $1,000 (decision -83%,
+distance -83%, "lasts" -55%). The market was right every time that night; two fighters with
+heavy control, whom the round statistics made decision winners, won by late submission. One
+card does not overturn 35 rehearsed ones, but it shows what the round totals cannot see.
+
+### The second live paper card (24 October)
+
+UFC 333 had 14 fights, 9 of them with Kalshi markets, and three paper traders: the two above
+and the one checked against the video (below). Seven of the nine gave nothing to act on: one was
+over before the traders started, five ended inside round 1, and the main event's only break came
+after the recorder and traders had stopped (every one of their terminal tabs closed at once at
+16:37, an app restart rather than a fault in the tools). Volkov against Kuniev reached two breaks
+and no ask was ten points below the model. All the bets were on Yan against Dvalishvili: after
+rounds 3 and 4 the model had Dvalishvili clearly ahead and bought him by decision at 39 and 22
+cents; the judges gave Yan a unanimous decision, as the market had leaned. Settled on Kalshi's
+results: the current model -$83.66 on 4 buys (its "goes the distance" and "lasts" buys won), the
+shorter one -$104.86 on 2, the one checked against the video -$102.08 on 3.
+
+The video ran live off a stream in Chrome on a second display, at 9.5 looks a second for about
+three hours (one crash, on a frame faded to black, fixed and restarted). On all six rounds it
+checked, its clinch and ground seconds were within 10 s of UFC's own, so it agreed with the feed
+every time and held nothing back; it acts once the stream has shown the round's end, about 35 s
+after the other two, at slightly different prices. The stream ran 64 s behind the cage, the
+feed about 15 s.
+
 ### The model checked against the video
 
 A third paper trader (`paper live --vision-looks`) runs the current model but takes a buy only
@@ -607,6 +652,17 @@ times their rate. Looked at again at the full 30 frames a second, three of four 
 "jabs" were hand-fighting at range, which the official count leaves out. Labels taken from
 stills are not good enough to test a strike spotter against. UFC's own per-round counts, by
 fighter, target and position, exist for every round and are the labels to use.
+
+**The strike spotter: no-go.** A spotter learned from those counts had to beat a fair baseline
+(each fighter's earlier rate of significant strikes at distance, times the video's own distance
+time) by 10 strikes a round on its development fights, the smallest gain a test on the 45
+unseen fights could show. Arm extensions towards the opponent, the best of 64 settings, gained
+5.5 a round on the fights they were chosen on and -0.9 on the other half. The events rank
+rounds within one set of fights but do not follow pace across fights: most of them are feints,
+guard movement and keypoint jitter firing at a near-constant rate. Requiring the wrist to
+reach the opponent raises the gain to about 9 a round on the development fights (chosen after
+the no-go, so optimistic); the 45 unseen fights are still untouched for strikes and are the
+test of that. The impact head (step 4) depended on the spotter and was not started.
 
 ## Setup
 

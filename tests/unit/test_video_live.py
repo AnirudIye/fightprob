@@ -63,3 +63,27 @@ def test_a_dark_arena_is_not_taken_for_a_letterbox_bar() -> None:
     boxed = np.zeros((800, 1280, 3), np.uint8)  # the same picture inside real bars
     boxed[40:760] = frame
     assert live.video_area(boxed).shape == (720, 1280, 3)
+
+
+def test_a_dark_frame_with_one_lit_strip_is_looked_at_whole() -> None:
+    frame = np.zeros((720, 1280, 3), np.uint8)
+    frame[700] = 255  # a caption line on a fade to black: a one-pixel crop would break detection
+    assert live.video_area(frame).shape == (720, 1280, 3)
+
+
+def test_a_look_that_fails_is_logged_as_unseen_and_the_watch_goes_on(tmp_path: Path) -> None:
+    import cv2
+
+    frames = [np.full((720, 1280, 3), SKIN, np.uint8)] * 2
+
+    def detect(frame: Any) -> np.ndarray:
+        raise cv2.error("the frame cannot be read")
+
+    out = tmp_path / "looks.jsonl"
+    count = live.watch(
+        lambda: frames.pop() if frames else None, out, detect, lambda f, bboxes: None, pace=False
+    )
+    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    assert count == 2 and all(
+        row["state"] == position.UNSEEN and row["fighters"] == 0 for row in rows
+    )

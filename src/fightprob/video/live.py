@@ -39,6 +39,9 @@ def video_area(frame: Frame) -> Frame:
     cols = np.flatnonzero(lit.mean(axis=0) > LIT_SHARE)
     if len(rows) == 0 or len(cols) == 0:
         return frame
+    height, width = rows[-1] + 1 - rows[0], cols[-1] + 1 - cols[0]
+    if height < frame.shape[0] / 2 or width < frame.shape[1] / 2:
+        return frame  # a dark frame with a lit strip (a fade, a caption), not a letterbox
     return frame[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1]
 
 
@@ -133,7 +136,12 @@ def watch(
             frame = grab()
             if frame is None:
                 break
-            state, fighters = look(scaled(video_area(frame)), detect, estimate)
+            try:
+                state, fighters = look(scaled(video_area(frame)), detect, estimate)
+            except (cv2.error, ValueError) as error:  # one bad frame must not stop the night
+                state, fighters = position.UNSEEN, 0
+                if log is not None:
+                    log(f"a look failed and was logged as unseen: {error!r}"[:200])
             row = {"ts": now().isoformat(), "state": state, "fighters": fighters}
             handle.write(json.dumps(row, separators=(",", ":")) + "\n")
             handle.flush()  # the trader reads the log while it grows

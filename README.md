@@ -490,6 +490,14 @@ agreed with the feed every time and held nothing back; it acts once the stream h
 round's end, about 35 s after the other two, at slightly different prices. The stream ran 64 s
 behind the cage, the feed about 15 s.
 
+The round statistics the traders read 30 s after the bell are not the final ones: on all 18
+breaks of the two live cards UFC revised them afterwards (one fighter's significant strikes by a
+median of 3, up to 11), moving the model's chances by a median of 0.04 and up to 0.21. Replayed
+on the final figures, the 24 October breaks make +$355 where the live trader lost $84, almost all
+from one buy the final figures supported and the live ones did not; on 17 October the two agree.
+Every backtest here is scored on final figures, so it overstates what the trader can do live by
+an amount not yet measured.
+
 ### The model checked against the video
 
 A third paper trader (`paper live --vision-looks`) runs the current model but takes a buy only

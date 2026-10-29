@@ -483,11 +483,12 @@ results: the current model -$83.66 on 4 buys (its "goes the distance" and "lasts
 shorter one -$104.86 on 2, the one checked against the video -$102.08 on 3.
 
 The video ran live off a stream in Chrome on a second display, at 9.5 looks a second for about
-three hours (one crash, on a frame faded to black, fixed and restarted). On all six rounds it
-checked, its clinch and ground seconds were within 10 s of UFC's own, so it agreed with the feed
-every time and held nothing back; it acts once the stream has shown the round's end, about 35 s
-after the other two, at slightly different prices. The stream ran 64 s behind the cage, the
-feed about 15 s.
+three hours (one crash, on a frame faded to black, fixed and restarted). On the six rounds it
+checked, its clinch and ground seconds were within 10 s of UFC's own on three and within 35 s on
+all six (the largest gap, Yan's first round, was about 30 s of clinch counted as ground), so it
+agreed with the feed every time and held nothing back; it acts once the stream has shown the
+round's end, about 35 s after the other two, at slightly different prices. The stream ran 64 s
+behind the cage, the feed about 15 s.
 
 ### The model checked against the video
 

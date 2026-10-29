@@ -368,15 +368,24 @@ def find_event(
     log: Callable[[str], None] = print,
 ) -> tuple[int, Json] | None:
     """The unfinished event among `candidates` whose card starts nearest now, within 12 h
-    before to 36 h after. Missing ids are expected; a rate limit or an outage stops it."""
+    before to 36 h after. Missing ids are expected; an id the feed fails to serve twice
+    (timeouts, server errors) is skipped and named, and a rate limit stops the search."""
     best: tuple[float, int, Json] | None = None
+    unread: list[int] = []
     for count, event_id in enumerate(candidates):
         if count:
             sleep(interval_s)
         poll = fetch(client, event_id, now)
-        if poll.status is None or poll.status == 429 or poll.status >= 500:
+        if poll.status is None or poll.status >= 500:
+            sleep(interval_s * 2)
+            poll = fetch(client, event_id, now)
+        if poll.status == 429:
             log(f"event {event_id}: {poll.error}; stopping the search")
             break
+        if poll.status is None or poll.status >= 500:
+            log(f"event {event_id}: {poll.error} twice; skipped")
+            unread.append(event_id)
+            continue
         event, starts = poll.event, card_starts(poll.event or {})
         if event is None or event.get("Status") == "Final" or not starts:
             continue
@@ -386,4 +395,6 @@ def find_event(
         gap = abs((start - poll.received_ts).total_seconds())
         if best is None or gap < best[0]:
             best = (gap, event_id, event)
+    if unread:
+        log(f"events {unread} could not be read; if tonight's card is one, pass --event")
     return (best[1], best[2]) if best else None

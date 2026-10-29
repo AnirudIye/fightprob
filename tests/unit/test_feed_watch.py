@@ -225,10 +225,21 @@ def test_finds_the_unfinished_card_nearest_now(tmp_path: Path) -> None:
     assert found is not None and found[0] == 1350
     assert len(requests) == 5 and clock.sleeps == [2.0] * 4
 
-    clock = Clock(now)
-    client = _client(clock, [503], [])
+    # A server error is tried once more; an id that fails twice is skipped and named.
+    tonight = _event([], "Upcoming", now + timedelta(hours=3))
+    clock, requests, said = Clock(now), list[httpx.Request](), list[str]()
+    client = _client(clock, [503, 502, 502, tonight], requests)
+    found = find_event(client, [1360, 1350], now=clock.now, sleep=clock.sleep, log=said.append)
+    assert found is not None and found[0] == 1350
+    assert len(requests) == 4 and clock.sleeps == [4.0, 2.0, 4.0]
+    assert said[-1] == "events [1360] could not be read; if tonight's card is one, pass --event"
+
+    # A rate limit ends the search.
+    clock, requests = Clock(now), list[httpx.Request]()
+    client = _client(clock, [429], requests)
     assert find_event(client, [1360, 1350], now=clock.now, sleep=clock.sleep,
                       log=lambda _: None) is None  # fmt: skip
+    assert len(requests) == 1
 
 
 def test_candidates_are_unsaved_ids_near_the_newest_crawled(tmp_path: Path) -> None:

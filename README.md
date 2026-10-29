@@ -495,8 +495,13 @@ breaks of the two live cards UFC revised them afterwards (one fighter's signific
 median of 3, up to 11), moving the model's chances by a median of 0.04 and up to 0.21. Replayed
 on the final figures, the 24 October breaks make +$355 where the live trader lost $84, almost all
 from one buy the final figures supported and the live ones did not; on 17 October the two agree.
-Every backtest here is scored on final figures, so it overstates what the trader can do live by
-an amount not yet measured.
+Every backtest here is scored on final figures. Re-scored with the newest round's figures
+perturbed the way the live ones were (the 18 observed revisions, drawn at random, 10 seeds), the
+model loses about a point of accuracy on the hold-out (75.8% to 74.7%; log-loss +0.016, +0.023
+if every round is perturbed). The 35 rehearsed cards make +$35,200 instead of +$38,803 (+30.8%
+instead of +33.1%; the change is -9%, 95% range -$8,300 to +$1,200), almost all of it on the
+decision rule; the distance and "lasts" rules hardly move. The trader now logs every round's
+statistics as it read them at each break, so each card adds to this measurement.
 
 ### The model checked against the video
 

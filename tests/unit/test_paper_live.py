@@ -264,6 +264,20 @@ def test_the_trader_waits_for_the_statistics_and_buys_once(
     assert len(live.read_lines(tmp_path / "out" / live.ORDERS)) == 1  # once per break
 
 
+def test_a_break_logs_every_round_as_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # UFC revises the figures after the break, earlier rounds included, so all of them are kept.
+    monkeypatch.setattr(live.Trader, "_prior", lambda self, fight_id, first_bell: 0.55)
+    trader = _trader(tmp_path, [_page(2)], monkeypatch, rounds=2)
+    trader.step(BELL + timedelta(seconds=30))
+    checkpoints = live.read_lines(tmp_path / "out" / live.CHECKPOINTS)
+    assert [c["status"] for c in checkpoints] == ["missed", "traded"]  # round 1's break is past
+    logged = checkpoints[1]["statistics"]
+    assert sorted((row["round"], row["side"]) for row in logged) == [
+        (1, "a"), (1, "b"), (2, "a"), (2, "b"),
+    ]  # fmt: skip
+    assert {row["sig_landed"] for row in logged if row["side"] == "a"} == {9}
+
+
 def test_statistics_not_posted_in_the_break_are_given_up(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

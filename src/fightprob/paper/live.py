@@ -663,7 +663,7 @@ class Trader:
         )
         stamped = [{**order, "acted_ts": now, "bell_ts": bell} for order in orders]
         self._write(ORDERS, stamped)
-        statistics = rounds.filter(pl.col("round") == number).to_dicts()
+        statistics = rounds.to_dicts()  # every round as read: UFC revises them afterwards
         model = {name: row[name] for name in row if name not in ("fight_id", "after_round")}
         self._write(
             CHECKPOINTS,

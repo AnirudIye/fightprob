@@ -35,7 +35,8 @@ TERMS = (
     "UFC.com's terms of use restrict automated access to its site and data, so whether to "
     "run this during a card is the owner's decision. It only reads: one request every ~2 s "
     "(every minute while the card is more than 15 minutes off), a User-Agent that names it, "
-    "and it stops as soon as the feed refuses a request or fails three times in a row."
+    "and it stops as soon as the feed refuses a request. Through timeouts and server errors "
+    "it waits longer between reads, up to 16 s, and carries on."
 )
 
 

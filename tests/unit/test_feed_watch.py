@@ -167,13 +167,23 @@ def test_watch_stops_when_the_feed_refuses(tmp_path: Path) -> None:
     assert read_jsonl(tmp_path / "event" / POLLS)[0]["error"] == "HTTP 403"
 
 
-def test_watch_backs_off_then_gives_up_on_repeated_failures(tmp_path: Path) -> None:
-    clock, requests = Clock(START), list[httpx.Request]()
-    answers: list[Answer] = [httpx.ConnectError("no route"), 503, 503]
-    summary = _watch(clock, _client(clock, answers, requests), tmp_path / "event")
-    assert len(requests) == 3 and summary.gave_up
-    assert summary.stopped == "3 failed reads in a row (HTTP 503)"
-    assert clock.sleeps == pytest.approx([3.9, 7.9])  # 4 s, then 8 s between the starts
+def test_watch_backs_off_through_failed_reads_and_carries_on(tmp_path: Path) -> None:
+    clock, requests, said = Clock(START), list[httpx.Request](), list[str]()
+    answers: list[Answer] = [
+        httpx.ConnectError("no route"), 503, 502, 502, 502,  # five failed reads in a row
+        _event([ROUND]),  # the feed is back
+        502,  # one more: the wait starts again from 4 s
+        _event([ROUND], status="Final"),
+    ]  # fmt: skip
+    summary = watch(_client(clock, answers, requests), 1350, tmp_path / "event", now=clock.now,
+                    monotonic=clock.monotonic, sleep=clock.sleep, log=said.append)  # fmt: skip
+    assert len(requests) == 8 and not summary.gave_up
+    assert (summary.failed, summary.stopped) == (6, "the card is final")
+    # 4, 8 and 16 s between the starts of reads, never more; 2 s again once a read works
+    assert clock.sleeps == pytest.approx([3.9, 7.9, 15.9, 15.9, 15.9, 1.9, 3.9])
+    assert "read 5 worked again after 5 failed" in said
+    polls = read_jsonl(tmp_path / "event" / POLLS)
+    assert [p["status"] for p in polls] == [None, 503, 502, 502, 502, 200, 502, 200]
 
 
 def test_a_second_run_carries_on_from_the_first(tmp_path: Path) -> None:

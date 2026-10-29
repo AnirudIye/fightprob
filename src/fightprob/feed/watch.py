@@ -9,8 +9,9 @@ every entry that appears, changes or disappears, the time of the read that first
 it and of the read before, which between them bound when it was posted.
 
 Read-only and deliberately slow: one request at a time, a User-Agent that says what it
-is, and it stops when the feed refuses a request or keeps failing. UFC.com's terms
-restrict automated access, so running it is the owner's decision.
+is, and it stops when the feed refuses a request. While reads fail (timeouts, server
+errors) it waits longer between them and carries on. UFC.com's terms restrict automated
+access, so running it is the owner's decision.
 
 Layout of a recording, `<root>/<date>/event-<id>/`:
 
@@ -42,9 +43,9 @@ IDLE_INTERVAL_S = 60.0
 MAX_HOURS = 10.0
 # Fast reading starts this long before the card's first segment is due.
 WARMUP = timedelta(minutes=15)
-# Timeouts and server errors in a row before giving up. A refusal (4xx) stops at once.
-MAX_ERRORS = 3
-MAX_BACKOFF_S = 60.0
+# After a timeout or server error the wait doubles, up to this, until a read works again; a
+# refusal (4xx) stops at once. On both live cards the feed's 502s came two to four in a row.
+MAX_BACKOFF_S = 16.0
 # The feed is served by CloudFront: these say how old the copy that came back was.
 HEADERS = ("date", "age", "last-modified", "etag", "x-cache", "cache-control")
 # The search for tonight's card only accepts one starting in this window around now.
@@ -260,7 +261,7 @@ class WatchSummary:
     changes: int = 0
     knockdowns: int = 0
     stopped: str = ""
-    gave_up: bool = False  # the feed refused a request or kept failing
+    gave_up: bool = False  # the feed refused a request
 
 
 def watch(
@@ -277,8 +278,9 @@ def watch(
     log: Callable[[str], None] = print,
 ) -> WatchSummary:
     """Read the event until it is final, the time limit passes, the feed refuses a
-    request or keeps failing, or the user presses Ctrl-C. Every read is on disk as soon
-    as it is made, and a second run on the same folder carries on where the first left."""
+    request, or the user presses Ctrl-C. A failed read is tried again, further apart each
+    time up to `MAX_BACKOFF_S`. Every read is on disk as soon as it is made, and a second
+    run on the same folder carries on where the first left."""
     folder.mkdir(parents=True, exist_ok=True)
     tracker, earlier = resume(folder)
     summary = WatchSummary()
@@ -315,16 +317,14 @@ def watch(
                     errors += 1
                     summary.failed += 1
                     log(f"read {index} failed: {poll.error}")
-                    if poll.refused or errors >= MAX_ERRORS:
+                    if poll.refused:
                         summary.gave_up = True
-                        summary.stopped = (
-                            f"the feed refused ({poll.error})"
-                            if poll.refused
-                            else f"{errors} failed reads in a row ({poll.error})"
-                        )
+                        summary.stopped = f"the feed refused ({poll.error})"
                         break
                     wait = min(interval_s * 2**errors, MAX_BACKOFF_S)
                 else:
+                    if errors:
+                        log(f"read {index} worked again after {errors} failed")
                     errors = 0
                     if poll.event.get("Status") == "Final":
                         summary.stopped = "the card is final"

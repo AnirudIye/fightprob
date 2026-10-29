@@ -164,10 +164,21 @@ def _trader(
     pages: list[dict[str, object] | None],
     monkeypatch: pytest.MonkeyPatch,
     vision: Any = None,
+    rounds: int = 1,
 ) -> live.Trader:
+    """A trader on one fight whose round `rounds` ended at `BELL`, the earlier ones six
+    minutes apart before it."""
     _recording(
         tmp_path / "rec",
-        [("round_start", 1, BELL - timedelta(minutes=5), "5:00"), ("round_end", 1, BELL, "0:00")],
+        [
+            action
+            for number in range(1, rounds + 1)
+            for end in [BELL - timedelta(minutes=6 * (rounds - number))]
+            for action in (
+                ("round_start", number, end - timedelta(minutes=5), "5:00"),
+                ("round_end", number, end, "0:00"),
+            )
+        ],
     )
     fights = pl.DataFrame(
         {
@@ -205,7 +216,7 @@ def _trader(
     model = pl.DataFrame(
         {
             "fight_id": ["13300"],
-            "after_round": [1],
+            "after_round": [rounds],
             "p_sim": [0.6],
             "p_distance": [0.7],
             "p_decision": [0.5],

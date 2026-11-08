@@ -147,8 +147,8 @@ def price_of_a(trades: pl.DataFrame, ticker_b: str) -> float | None:
 
 def card(event: Json) -> pl.DataFrame:
     """The event's fights, fighter A being the red corner: `fight_id` (the feed's fight id
-    as text), `live_fight_id`, `event_date`, names, fighter ids, scheduled rounds and the
-    card segment ("Main" for the main card)."""
+    as text), `live_fight_id`, `event_date`, names, fighter ids, scheduled rounds, weight
+    class and the card segment ("Main" for the main card)."""
     start = _when(event.get("StartTime"))
     rows = []
     for fight in event.get("FightCard") or []:
@@ -166,6 +166,7 @@ def card(event: Json) -> pl.DataFrame:
                 "a_id": red.get("FighterId"),
                 "b_id": blue.get("FighterId"),
                 "scheduled_rounds": (fight.get("RuleSet") or {}).get("PossibleRounds"),
+                "weight_class": (fight.get("WeightClass") or {}).get("Description"),
                 "pair_key": pair_key(_name(red), _name(blue)),
                 "segment": fight.get("CardSegment"),
             }
@@ -173,7 +174,8 @@ def card(event: Json) -> pl.DataFrame:
     schema = {
         "fight_id": pl.String, "live_fight_id": pl.Int64, "event_date": pl.Date,
         "fighter_a": pl.String, "fighter_b": pl.String, "a_id": pl.Int64, "b_id": pl.Int64,
-        "scheduled_rounds": pl.Int32, "pair_key": pl.String, "segment": pl.String,
+        "scheduled_rounds": pl.Int32, "weight_class": pl.String, "pair_key": pl.String,
+        "segment": pl.String,
     }  # fmt: skip
     return pl.DataFrame(rows, schema=schema)
 

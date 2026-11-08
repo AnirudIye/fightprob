@@ -50,6 +50,7 @@ def test_the_card_puts_the_red_corner_first() -> None:
             {
                 "FightId": 13300,
                 "RuleSet": {"PossibleRounds": 5},
+                "WeightClass": {"Description": "Welterweight"},
                 "Fighters": [
                     {
                         "FighterId": 2,
@@ -68,6 +69,7 @@ def test_the_card_puts_the_red_corner_first() -> None:
     (row,) = live.card(event).iter_rows(named=True)
     assert (row["fighter_a"], row["a_id"], row["scheduled_rounds"]) == ("Joaquin Buckley", 1, 5)
     assert row["event_date"] == date(2026, 10, 17)
+    assert row["weight_class"] == "Welterweight"
 
 
 def test_yes_is_bought_against_no_bids_and_no_against_yes_bids() -> None:

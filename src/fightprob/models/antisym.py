@@ -37,14 +37,22 @@ def _stack(anti: Array, sym: Array) -> Array:
 
 
 class AntisymmetricBinary:
-    """P(A side wins) with p(x) = 1 - p(mirror of x) by construction."""
+    """P(A side wins) with p(x) = 1 - p(mirror of x) by construction.
 
-    def __init__(self, **params: Any) -> None:
+    `rising` lists the feature columns, anti block first, along which P(A) may only rise.
+    """
+
+    def __init__(self, rising: tuple[int, ...] = (), **params: Any) -> None:
+        self.rising = rising
         self.model = HistGradientBoostingClassifier(**{**DEFAULT_PARAMS, **params})
 
     def fit(self, anti: Array, sym: Array, a_wins: Array) -> AntisymmetricBinary:
         features = np.vstack([_stack(anti, sym), _stack(-anti, sym)])
         labels = np.concatenate([a_wins, 1 - a_wins]).astype(int)
+        if self.rising:
+            self.model.set_params(
+                monotonic_cst=[int(column in self.rising) for column in range(features.shape[1])]
+            )
         self.model.fit(features, labels)
         return self
 

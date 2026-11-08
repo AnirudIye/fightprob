@@ -161,3 +161,12 @@ def test_refitting_changes_only_later_blocks_and_never_sees_its_own_block() -> N
     )
     _, again, _ = walk_forward(changed, *arguments, refit_months=12, **FAST)
     assert again["p_stack"].to_numpy() == pytest.approx(refit["p_stack"].to_numpy())
+
+
+def test_rising_columns_can_only_raise_the_probability() -> None:
+    rng = np.random.default_rng(0)
+    anti, sym = rng.normal(size=(400, 2)), np.zeros((400, 1))
+    labels = (rng.random(400) < 0.5).astype(float)
+    model = AntisymmetricBinary((0,), **FAST).fit(anti, sym, labels)
+    grid = np.column_stack([np.linspace(-2, 2, 50), np.zeros(50)])
+    assert np.all(np.diff(model.predict(grid, np.zeros((50, 1)))) >= -1e-9)

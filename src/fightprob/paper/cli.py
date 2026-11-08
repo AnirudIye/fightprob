@@ -424,7 +424,9 @@ def _same_model(models: WinnerModels, fights: pl.DataFrame, args: argparse.Names
         prior = row["prior"][0]
         if prior is None:
             continue  # the model needs a pre-fight price
-        frame = fight_frame(fight_id, fight["event_date"], fight["scheduled_rounds"], prior)
+        frame = fight_frame(
+            fight_id, fight["event_date"], fight["scheduled_rounds"], prior, fight["weight_class"]
+        )
         feed = round_rows(replay.load_gz(page_path), fight_id, fight["a_id"])
         mine = chances(models, frame, feed)
         theirs = chances(models, frame, official.filter(pl.col("fight_id") == fight_id))

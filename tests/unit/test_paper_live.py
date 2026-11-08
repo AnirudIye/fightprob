@@ -6,6 +6,7 @@ from typing import Any
 import polars as pl
 import pytest
 
+from fightprob.eval.checkpoints import build_checkpoints
 from fightprob.markets.books import Level
 from fightprob.paper import live
 
@@ -192,6 +193,7 @@ def _trader(
             "a_id": [1],
             "b_id": [2],
             "scheduled_rounds": [3],
+            "weight_class": ["Welterweight"],
         },
     )
     links = pl.DataFrame(
@@ -351,11 +353,17 @@ def test_a_price_from_both_fighters_markets() -> None:
 
 
 def test_the_model_is_not_run_without_a_pre_fight_price_or_a_round() -> None:
-    frame = live.fight_frame("f1", date(2026, 10, 17), 3, None)
+    frame = live.fight_frame("f1", date(2026, 10, 17), 3, None, None)
     rounds = live.round_rows(_page(1), "f1", a_id=1)
     assert live.chances(None, frame, rounds).height == 0  # type: ignore[arg-type]
-    priced = live.fight_frame("f1", date(2026, 10, 17), 3, 0.5)
+    priced = live.fight_frame("f1", date(2026, 10, 17), 3, 0.5, None)
     assert live.chances(None, priced, rounds.clear()).height == 0  # type: ignore[arg-type]
+
+
+def test_the_live_fight_brings_its_weight_class_to_the_model() -> None:
+    frame = live.fight_frame("f1", date(2026, 10, 17), 3, 0.5, "Heavyweight")
+    rounds = live.round_rows(_page(1), "f1", a_id=1)
+    assert build_checkpoints(frame, rounds)["weight_class"].to_list() == ["Heavyweight"]
 
 
 def test_a_budget_caps_what_the_card_spends_fees_included() -> None:

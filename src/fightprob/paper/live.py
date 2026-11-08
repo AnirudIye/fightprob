@@ -255,21 +255,23 @@ def has_round(rounds: pl.DataFrame, number: int) -> bool:
 
 
 def fight_frame(
-    fight_id: str, event_date: date, scheduled: int, prior: float | None
+    fight_id: str, event_date: date, scheduled: int, prior: float | None, weight_class: str | None
 ) -> pl.DataFrame:
     """One fight in the shape `models.winner.predict` reads. The result is not known, so the
     fight is entered as one fighter A wins after the last round, which keeps every round
-    break as a checkpoint and is never read as an outcome."""
+    break as a checkpoint and is never read as an outcome. The weight class is the feed's
+    description, which the model reads as it reads the fitted fights' classes."""
     return pl.DataFrame(
         {
             "fight_id": [fight_id], "event_date": [event_date], "outcome": ["a"],
             "method_class": ["decision"], "end_round": [scheduled + 1],
             "scheduled_rounds": [scheduled], "modern_format": [True], "prior": [prior],
+            "weight_class": [weight_class],
         },
         schema={
             "fight_id": pl.String, "event_date": pl.Date, "outcome": pl.String,
             "method_class": pl.String, "end_round": pl.Int32, "scheduled_rounds": pl.Int32,
-            "modern_format": pl.Boolean, "prior": pl.Float64,
+            "modern_format": pl.Boolean, "prior": pl.Float64, "weight_class": pl.String,
         },
     )  # fmt: skip
 
@@ -640,7 +642,11 @@ class Trader:
                 return None
             sight = vision_check(feed_seconds(page, number), seen)
         frame = fight_frame(
-            fight["fight_id"], fight["event_date"], fight["scheduled_rounds"], base["prior"]
+            fight["fight_id"],
+            fight["event_date"],
+            fight["scheduled_rounds"],
+            base["prior"],
+            fight["weight_class"],
         )
         chance = chances(self.models, frame, rounds)
         chance = chance.filter(pl.col("after_round") == number) if chance.height else chance

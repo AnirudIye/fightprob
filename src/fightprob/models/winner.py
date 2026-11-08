@@ -30,6 +30,8 @@ Array = NDArray[np.float64]
 
 MAX_ROUNDS = 5
 BASE_COLUMNS = ("p_sim", "p_direct", "p_logistic")
+# Finish risk overfits at the boosted models' settings; the scoring of future rounds wants more.
+HAZARD_PARAMS = {"max_depth": 3, "min_samples_leaf": 120, "max_iter": 100}
 
 
 def _logit(p: Array) -> Array:
@@ -90,7 +92,7 @@ def fit_models(
     reached = future_rounds(states, MAX_ROUNDS).filter(
         pl.col("target_round") <= pl.col("end_round")
     )
-    hazard = AntisymmetricThreeWay(**{**boosting, **(hazard_params or {})}).fit(
+    hazard = AntisymmetricThreeWay(**{**HAZARD_PARAMS, **boosting, **(hazard_params or {})}).fit(
         *future_features(reached), _hazard_labels(reached)
     )
 

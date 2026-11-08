@@ -11,11 +11,19 @@ from numpy.typing import NDArray
 
 from fightprob.data.profiles import PROFILE_COLUMNS
 from fightprob.eval.checkpoints import STAT_COLUMNS, build_checkpoints
-from fightprob.models.round_score import round_pairs
+from fightprob.models.round_score import ATTEMPTS, round_pairs
 
 Array = NDArray[np.float64]
 
 LAST_ROUND_STATS = ("sig_landed", "head_landed", "total_landed", "kd", "td_landed", "ctrl_s")
+# Antisymmetric columns of `state_features` along which P(A wins) may only rise: the prior, the
+# statistics but for attempts, and the scorecard. Optional columns after those stay free.
+STATE_RISING = tuple(
+    sorted(
+        set(range(len(STAT_COLUMNS) + len(LAST_ROUND_STATS) + 4))
+        - {1 + STAT_COLUMNS.index(name) for name in ATTEMPTS}
+    )
+)
 
 # Position-time statistics from the live feed, in seconds, summed over completed rounds.
 POSITION_STATS = (

@@ -8,8 +8,10 @@ from fightprob.eval.checkpoints import STAT_COLUMNS
 from fightprob.eval.metrics import summarise
 from fightprob.models.logistic import (
     DIFFERENTIALS,
+    EvidenceModel,
     RoundModel,
     design_matrix,
+    evidence_matrix,
     fit_logistic,
     predict,
 )
@@ -79,3 +81,32 @@ def test_model_beats_the_prior_when_strikes_carry_information() -> None:
     summary = summarise(scored, {"model": "p_model", "prior": "p_prior"})
     assert (summary["model_acc"] > summary["prior_acc"] + 0.1).all()
     assert (summary["model_logloss"] < summary["prior_logloss"]).all()
+
+
+def test_evidence_changes_sign_with_the_fighters_and_late_breaks_share_a_fit() -> None:
+    rng = np.random.default_rng(0)
+    stats = (
+        "kd", "sub_att", "sig_landed", "head_landed", "total_landed", "ctrl_s", "td_landed",
+        "last_kd", "last_sig_landed", "last_ctrl_s", "body_landed", "ground_landed",
+    )  # fmt: skip
+    size = 40
+    lead = rng.normal(size=size)
+    shared = {
+        "after_round": np.arange(size) % 4 + 1,
+        "scheduled_rounds": np.full(size, 5),
+        "weight_class": ["Women's Heavyweight Bout"] * size,
+        "a_won": lead > 0,
+    }
+    values = {f"{name}_{side}": rng.integers(0, 30, size) * 1.0 for name in stats for side in "ab"}
+    prior = rng.uniform(0.1, 0.9, size)
+    frame = pl.DataFrame(
+        {**values, **shared, "prior": prior, "card_lead": lead, "last_round_lead": lead / 2}
+    )
+    swapped = {f"{name}_{a}": values[f"{name}_{b}"] for name in stats for a, b in ("ab", "ba")}
+    mirror = pl.DataFrame(
+        {**swapped, **shared, "prior": 1 - prior, "card_lead": -lead, "last_round_lead": -lead / 2}
+    )
+    assert np.allclose(evidence_matrix(frame), -evidence_matrix(mirror))
+    model = EvidenceModel.fit(frame)
+    assert set(model.weights) == {1, 2, 3}
+    assert model.predict(frame)["p_model"].is_between(0, 1).all()

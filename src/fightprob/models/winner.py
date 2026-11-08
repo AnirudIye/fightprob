@@ -21,7 +21,7 @@ import polars as pl
 from numpy.typing import NDArray
 
 from fightprob.models.antisym import AntisymmetricBinary, AntisymmetricThreeWay
-from fightprob.models.logistic import RoundModel, fit_logistic
+from fightprob.models.logistic import RoundModel
 from fightprob.models.round_score import ROUND_RISING, RoundScorer, judge_rows, round_pairs
 from fightprob.models.simulator import decision_probability, win_probability
 from fightprob.models.state import (
@@ -36,6 +36,8 @@ Array = NDArray[np.float64]
 
 MAX_ROUNDS = 5
 BASE_COLUMNS = ("p_sim", "p_direct", "p_logistic")
+# Fixed: over 2021-25, weights fitted on one two-year stretch did worse on the other than these.
+STACK_WEIGHTS = (0.25, 0.25, 0.5)
 # Finish risk overfits at the boosted models' settings; the scoring of future rounds wants more.
 HAZARD_PARAMS = {"max_depth": 3, "min_samples_leaf": 120, "max_iter": 100}
 FUTURE_PARAMS = {"max_iter": 300}
@@ -176,12 +178,6 @@ def predict(
     )
 
 
-def fit_stack(scored: pl.DataFrame, l2: float = 1.0) -> Array:
-    """Weights of a no-intercept logistic regression on the base models' log-odds."""
-    features = np.column_stack([_logit(scored[name].to_numpy()) for name in BASE_COLUMNS])
-    return fit_logistic(features, scored["a_won"].cast(pl.Float64).to_numpy(), l2)
-
-
 def apply_stack(scored: pl.DataFrame, weights: Array) -> pl.DataFrame:
     features = np.column_stack([_logit(scored[name].to_numpy()) for name in BASE_COLUMNS])
     return scored.with_columns(p_stack=pl.Series(1 / (1 + np.exp(-features @ weights))))
@@ -215,22 +211,21 @@ def walk_forward(
     """Score a validation stretch and the hold-out period without training on either.
 
     Base models fitted before `stack_start` predict the stretch up to `holdout_start`.
-    That stretch is the validation set, for choosing features, and also fits the stack
-    weights. Base models are then refitted on everything before `holdout_start` and
-    applied, with those weights, to the hold-out. Returns (validation, hold-out,
-    weights); the validation frame has no stacked column, since the stack was fitted
-    on it.
+    That stretch is the validation set, for choosing features. Base models are then
+    refitted on everything before `holdout_start` and applied to the hold-out, stacked
+    with the fixed `STACK_WEIGHTS`. Returns (validation, hold-out, weights); the
+    validation frame has no stacked column.
 
     With `refit_months`, the hold-out is cut into blocks of that many months and the
     base models are refitted before each block on every earlier fight, as a model kept
-    up to date would be. The stack weights stay as fitted on the validation stretch.
+    up to date would be.
     """
     early = fit_models(fights, rounds, judge_rounds, stack_start, position_rounds, **boosting)
     middle = fights.filter(
         (pl.col("event_date") >= stack_start) & (pl.col("event_date") < holdout_start)
     )
     validation = predict(early, middle, rounds, position_rounds)
-    weights = fit_stack(validation)
+    weights = np.array(STACK_WEIGHTS)
 
     holdout = fights.filter(pl.col("event_date") >= holdout_start)
     last = holdout.select(pl.col("event_date").max()).item()

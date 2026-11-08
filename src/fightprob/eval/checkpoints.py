@@ -21,7 +21,7 @@ def build_checkpoints(fights: pl.DataFrame, rounds: pl.DataFrame) -> pl.DataFram
     """One row per (fight, completed round k) for fights with a winner in today's format."""
     usable = fights.filter(pl.col("outcome").is_in(["a", "b"]) & pl.col("modern_format")).select(
         "fight_id", "event_date", "outcome", "method_class", "end_round", "scheduled_rounds",
-        "prior", pl.col("^(prof|anti|sym)_.*$"),
+        "prior", pl.col("^((prof|anti|sym)_.*|weight_class)$"),
     )  # fmt: skip
     cumulative = (
         rounds.sort("fight_id", "side", "round")

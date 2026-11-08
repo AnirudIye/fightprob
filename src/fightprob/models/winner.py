@@ -5,7 +5,7 @@ Base models, each giving P(fighter A wins) at a round break:
 - simulator: finish risk for each remaining round, plus the decision probability from
   the estimated scorecards so far and predicted scoring of the rounds to come;
 - direct: a boosted classifier on the state of the fight;
-- logistic: a linear model on the prior and stat differentials.
+- logistic: a linear update of the prior's log-odds by the evidence of the rounds.
 
 Every model is fitted only on fights before a cut-off date.
 """
@@ -21,7 +21,7 @@ import polars as pl
 from numpy.typing import NDArray
 
 from fightprob.models.antisym import AntisymmetricBinary, AntisymmetricThreeWay
-from fightprob.models.logistic import RoundModel
+from fightprob.models.logistic import EvidenceModel
 from fightprob.models.round_score import ROUND_RISING, RoundScorer, judge_rows, round_pairs
 from fightprob.models.simulator import decision_probability, win_probability
 from fightprob.models.state import (
@@ -55,7 +55,7 @@ class WinnerModels:
     future_scorer: AntisymmetricBinary
     hazard: AntisymmetricThreeWay
     direct: AntisymmetricBinary
-    logistic: RoundModel
+    logistic: EvidenceModel
 
 
 def round_probabilities(
@@ -73,6 +73,14 @@ def _hazard_labels(rows: pl.DataFrame) -> NDArray[np.int_]:
     )
     label = pl.when(~finished_here).then(0).when(pl.col("outcome") == "a").then(1).otherwise(2)
     return rows.select(label.alias("label"))["label"].to_numpy().astype(int)
+
+
+def _direct_features(evidence: EvidenceModel, states: pl.DataFrame) -> tuple[Array, Array]:
+    """State features plus the evidence model's log-odds, for the boosted model to correct."""
+    anti, sym = state_features(states)
+    # Rounded as in `fightprob.models.state.as_features`.
+    log_odds = np.round(_logit(evidence.predict(states)["p_model"].to_numpy()), 9)
+    return np.column_stack([anti, log_odds]), sym
 
 
 def fit_models(
@@ -114,10 +122,11 @@ def fit_models(
         *future_features(judged), judged["for_a"].cast(pl.Float64).to_numpy()
     )
 
-    direct = AntisymmetricBinary(**boosting).fit(
-        *state_features(states), states["a_won"].cast(pl.Float64).to_numpy()
+    evidence = EvidenceModel.fit(states)
+    direct = AntisymmetricBinary(STATE_RISING, **boosting).fit(
+        *_direct_features(evidence, states), states["a_won"].cast(pl.Float64).to_numpy()
     )
-    return WinnerModels(scorer, future_scorer, hazard, direct, RoundModel.fit(states))
+    return WinnerModels(scorer, future_scorer, hazard, direct, evidence)
 
 
 def predict(
@@ -171,7 +180,7 @@ def predict(
         .rename({"p_model": "p_logistic"})
         .with_columns(
             p_sim=pl.Series(p_sim),
-            p_direct=pl.Series(models.direct.predict(*state_features(states))),
+            p_direct=pl.Series(models.direct.predict(*_direct_features(models.logistic, states))),
             p_decision=pl.Series(decision),
             p_distance=pl.Series(distance),
         )

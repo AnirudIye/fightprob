@@ -52,7 +52,9 @@ video is involved yet. The model stacks three predictors: a simulator (finish ri
 each remaining round, plus a decision probability from estimated scorecards), a boosted
 classifier on the state of the fight, and a logistic regression. Everything is fitted on
 fights before 7 October 2023 and tested on the 1,000 most recent fights that have a
-pre-fight price.
+pre-fight price. These tables measure the model as it stood before November 2026; [the
+prior-updating model](#the-prior-updating-model-from-a-16-entrant-knockout) describes what
+replaced it.
 
 | After round | Test fights | Model | Pre-fight favourite | Stat-sheet leader |
 |---|---|---|---|---|

@@ -24,7 +24,13 @@ from fightprob.models.antisym import AntisymmetricBinary, AntisymmetricThreeWay
 from fightprob.models.logistic import RoundModel, fit_logistic
 from fightprob.models.round_score import ROUND_RISING, RoundScorer, judge_rows, round_pairs
 from fightprob.models.simulator import decision_probability, win_probability
-from fightprob.models.state import checkpoint_states, future_features, future_rounds, state_features
+from fightprob.models.state import (
+    STATE_RISING,
+    checkpoint_states,
+    future_features,
+    future_rounds,
+    state_features,
+)
 
 Array = NDArray[np.float64]
 
@@ -32,6 +38,7 @@ MAX_ROUNDS = 5
 BASE_COLUMNS = ("p_sim", "p_direct", "p_logistic")
 # Finish risk overfits at the boosted models' settings; the scoring of future rounds wants more.
 HAZARD_PARAMS = {"max_depth": 3, "min_samples_leaf": 120, "max_iter": 100}
+FUTURE_PARAMS = {"max_iter": 300}
 
 
 def _logit(p: Array) -> Array:
@@ -101,7 +108,7 @@ def fit_models(
         scored.select("fight_id", "judge_id", "for_a", target_round="round"),
         on=["fight_id", "target_round"],
     ).sort("event_date", "fight_id", "after_round", "target_round", "judge_id")
-    future_scorer = AntisymmetricBinary(**boosting).fit(
+    future_scorer = AntisymmetricBinary(STATE_RISING, **{**FUTURE_PARAMS, **boosting}).fit(
         *future_features(judged), judged["for_a"].cast(pl.Float64).to_numpy()
     )
 

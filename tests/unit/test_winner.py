@@ -6,10 +6,25 @@ import polars as pl
 import pytest
 from synthetic import make_league, mirror_league
 
+from fightprob.eval.checkpoints import STAT_COLUMNS
 from fightprob.eval.metrics import accuracy, log_loss
 from fightprob.models.antisym import AntisymmetricBinary, AntisymmetricThreeWay
-from fightprob.models.round_score import RoundScorer, judge_rows, round_pairs
-from fightprob.models.state import checkpoint_states, future_rounds, state_features
+from fightprob.models.round_score import (
+    ATTEMPTS,
+    ROUND_RISING,
+    ROUND_STATS,
+    RoundScorer,
+    judge_rows,
+    round_features,
+    round_pairs,
+)
+from fightprob.models.state import (
+    LAST_ROUND_STATS,
+    STATE_RISING,
+    checkpoint_states,
+    future_rounds,
+    state_features,
+)
 from fightprob.models.winner import (
     BASE_COLUMNS,
     fit_models,
@@ -170,3 +185,32 @@ def test_rising_columns_can_only_raise_the_probability() -> None:
     model = AntisymmetricBinary((0,), **FAST).fit(anti, sym, labels)
     grid = np.column_stack([np.linspace(-2, 2, 50), np.zeros(50)])
     assert np.all(np.diff(model.predict(grid, np.zeros((50, 1)))) >= -1e-9)
+
+
+def test_rising_columns_hold_every_statistic_but_the_attempt_counts() -> None:
+    """The constraints pick feature columns by position: give each statistic its own value,
+    read the features back, and check that exactly the attempt counts are left free."""
+    values = {name: 10.0 * (i + 1) for i, name in enumerate(STAT_COLUMNS)}
+    values |= {f"last_{name}": 600.0 + i for i, name in enumerate(LAST_ROUND_STATS)}
+    values["rounds_led"] = 500.0
+    states = pl.DataFrame(
+        {f"{name}_a": [value] for name, value in values.items()}
+        | {f"{name}_b": [0.0] for name in values}
+        | {"prior": [0.5], "after_round": [1], "scheduled_rounds": [3]}
+        | {"card_lead": [700.0], "last_round_lead": [800.0]}
+    )
+    names = {value: name for name, value in values.items()}
+    names |= {0.0: "prior_logit", 700.0: "card_lead", 800.0: "last_round_lead"}
+    state_layout = [names[value] for value in state_features(states)[0][0]]
+    assert {n for i, n in enumerate(state_layout) if i not in STATE_RISING} == set(ATTEMPTS)
+    assert max(STATE_RISING) < len(state_layout)
+
+    pairs = pl.DataFrame(
+        {f"{name}_a": [10.0 * (i + 1)] for i, name in enumerate(ROUND_STATS)}
+        | {f"{name}_b": [0.0] for name in ROUND_STATS}
+        | {"prior": [0.5], "round": [1]}
+    )
+    stats = {10.0 * (i + 1): name for i, name in enumerate(ROUND_STATS)}
+    round_layout = [stats.get(value) for value in round_features(pairs)[0][0]]
+    assert {n for i, n in enumerate(round_layout) if i not in ROUND_RISING} == set(ATTEMPTS)
+    assert max(ROUND_RISING) < len(round_layout)

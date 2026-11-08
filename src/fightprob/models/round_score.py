@@ -25,6 +25,14 @@ ROUND_STATS = (
     "sub_att", "rev", "ctrl_s", "head_landed", "body_landed", "leg_landed",
     "distance_landed", "clinch_landed", "ground_landed",
 )  # fmt: skip
+# Throwing more can mean winning or chasing; landing and controlling more can only help.
+ATTEMPTS = ("sig_att", "total_att", "td_att")
+# Antisymmetric columns of `round_features` along which a judge can only lean further to A.
+ROUND_RISING = tuple(
+    column
+    for column in range(len(ROUND_STATS) + 5)
+    if column >= len(ROUND_STATS) or ROUND_STATS[column] not in ATTEMPTS
+)
 
 
 def round_pairs(rounds: pl.DataFrame) -> pl.DataFrame:

@@ -224,6 +224,43 @@ interval +1.0 to +9.0). It is still worse than the price by itself (80.2%; -2.1 
 and the statistics add nothing to it. Reproduce with
 `uv run fightprob eval market --anchor-from 2026-04-01`.
 
+### The prior-updating model from a 16-entrant knockout
+
+From 29 October to 7 November 2026, 16 agents each changed the model on a branch of their own
+and met in a single-elimination knockout, every match going to the lower log-loss on hidden
+fights from September 2025 to March 2026. The winner, entrant F09, replaced the logistic
+regression and retuned the rest:
+
+- An evidence model takes the logistic regression's place. It fits a ridge logistic regression
+  per round break (breaks 3 and later share one fit) that starts from the pre-fight price's
+  log-odds and adds the rounds so far: the scorecard lead, saturating shares of strikes, control
+  and takedowns, plus terms for body and ground strikes, five-round fights, pace, women's bouts,
+  and light heavyweight and up.
+- The boosted classifier also reads the evidence model's log-odds.
+- The round scorer, the future-round scorer and the boosted classifier can only raise fighter
+  A's chance as A's prior, statistics or scorecard lead grows; strike and takedown attempts
+  stay free.
+- The finish-risk model is shallower (depth 3, at least 120 rows a leaf, 100 trees), and the
+  future-round scorer gets 300 trees.
+- The stack uses fixed weights, 0.25 on the simulator, 0.25 on the boosted classifier and 0.5
+  on the evidence model, because weights fitted on one two-year stretch did worse on the other.
+
+Log-loss at the round breaks, the last three windows counting only breaks with a Kalshi or
+Polymarket price at the bell:
+
+| Fights | Round breaks | Previous model | This model | Change (95% interval) |
+|---|---|---|---|---|
+| May 2023 to April 2025 | 1,210 | 0.4693 | 0.4588 | -0.0105 (not computed) |
+| May to August 2025 | 147 | 0.4740 | 0.4687 | -0.0053 (-0.0309 to +0.0216) |
+| September 2025 to March 2026 | 305 | 0.4712 | 0.4675 | -0.0037 (-0.0231 to +0.0133) |
+| April to 10 October 2026 | 378 | 0.5537 | 0.5324 | -0.0213 (-0.0458 to +0.0010) |
+
+The knockout picked this model on the September to March fights, so its figure there flatters
+it. The April to October fights stayed sealed until the final, and the referee scored them
+once: the interval still just includes zero, and the gap to the price at the bell narrows from
++0.0765 to +0.0551 against Kalshi and from +0.0798 to +0.0584 against Polymarket. Every other
+table in this README comes from the previous model.
+
 ### Paper trades when one venue is the outlier
 
 If the model sits within 5 points of one venue and at least 10 from the other, the far

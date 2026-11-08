@@ -22,7 +22,7 @@ from numpy.typing import NDArray
 
 from fightprob.models.antisym import AntisymmetricBinary, AntisymmetricThreeWay
 from fightprob.models.logistic import RoundModel, fit_logistic
-from fightprob.models.round_score import RoundScorer, judge_rows, round_pairs
+from fightprob.models.round_score import ROUND_RISING, RoundScorer, judge_rows, round_pairs
 from fightprob.models.simulator import decision_probability, win_probability
 from fightprob.models.state import checkpoint_states, future_features, future_rounds, state_features
 
@@ -81,7 +81,7 @@ def fit_models(
     """
     past = fights.filter(pl.col("event_date") < before)
     scored = judge_rows(judge_rounds, round_pairs(rounds), past)
-    scorer = RoundScorer(AntisymmetricBinary(**boosting)).fit(scored)
+    scorer = RoundScorer(AntisymmetricBinary(ROUND_RISING, **boosting)).fit(scored)
 
     states = checkpoint_states(
         past, rounds, round_probabilities(scorer, past, rounds), position_rounds

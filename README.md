@@ -335,6 +335,9 @@ a margin 38 fights cannot tell from zero (-0.0173 against Kalshi, -0.0934 to +0.
 things keep this a first reading: the model read the final official statistics, which the
 live feed revises after each round; the row grows by a card a week and will be read again each
 time; and these cards were hard for everyone, the market included.
+For the change against the model before it, a confidence sequence over these 38 fights, which
+stays valid however often the row is read, runs from -1.83 to +1.74, far too wide to exclude
+zero, so the interval above holds for this one reading only.
 
 ### Paper trades when one venue is the outlier
 

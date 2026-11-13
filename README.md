@@ -313,12 +313,21 @@ Polymarket price at the bell:
 | May to August 2025 | 147 | 0.4740 | 0.4687 | -0.0053 (-0.0309 to +0.0216) |
 | September 2025 to March 2026 | 305 | 0.4712 | 0.4675 | -0.0037 (-0.0231 to +0.0133) |
 | April to 10 October 2026 | 378 | 0.5537 | 0.5324 | -0.0213 (-0.0458 to +0.0010) |
+| 17 October to 7 November 2026 | 69 | 0.5695 | 0.5157 | -0.0538 (-0.0983 to -0.0167) |
 
 The knockout picked this model on the September to March fights, so its figure there flatters
 it. The April to October fights stayed sealed until the final, and the referee scored them
 once: the interval still just includes zero, and the gap to the price at the bell narrows from
-+0.0765 to +0.0551 against Kalshi and from +0.0798 to +0.0584 against Polymarket. Every other
-table in this README comes from the previous model.
++0.0765 to +0.0551 against Kalshi and from +0.0798 to +0.0584 against Polymarket.
+
+The last row is the four cards held after the data the knockout used, 38 fights that reached a
+round break. The same referee scored them on 12 November 2026 with only its two dates moved,
+and the change is the first whose interval excludes zero. On those 69 round breaks the model's
+log-loss is also below both venues' at the bell (0.5330 for Kalshi, 0.5320 for Polymarket), by
+a margin 38 fights cannot tell from zero (-0.0173 against Kalshi, -0.0934 to +0.0564). Three
+things keep this a first reading: the model read the final official statistics, which the
+live feed revises after each round; the row grows by a card a week and will be read again each
+time; and these cards were hard for everyone, the market included.
 
 ### Paper trades when one venue is the outlier
 

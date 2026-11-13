@@ -91,6 +91,7 @@ def evidence_matrix(checkpoints: pl.DataFrame) -> Array:
     # Light heavyweight and up: "Heavy" also matches Light Heavyweight and Super Heavyweight.
     heavier = division.str.contains("Heavy").fill_null(False).cast(pl.Float64)
     women = division.str.contains("(?i)women").fill_null(False).cast(pl.Float64)
+    # Significant strikes landed by both fighters, per 60 a round fought (not per minute).
     pace = (pl.col("sig_landed_a") + pl.col("sig_landed_b")) / (60.0 * pl.col("after_round"))
     body = _share("body_landed", 3.0)
     sig = _share("sig_landed", 10.0)

@@ -95,8 +95,9 @@ def fit_models(
 ) -> WinnerModels:
     """Fit every base model on fights strictly before `before`.
 
-    Extra keyword arguments override the boosted models' default settings; `hazard_params`
-    overrides them for the finish-risk model alone.
+    The finish-risk model starts from `HAZARD_PARAMS` and the scorer of rounds still to come
+    from `FUTURE_PARAMS`. Extra keyword arguments override the boosted models' settings, those
+    two included; `hazard_params` overrides them for the finish-risk model alone.
     """
     past = fights.filter(pl.col("event_date") < before)
     scored = judge_rows(judge_rounds, round_pairs(rounds), past)

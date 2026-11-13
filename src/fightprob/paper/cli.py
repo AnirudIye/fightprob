@@ -63,11 +63,11 @@ LIVE_CAP = 50.0
 # Of it, this much is kept for the main card: the prelims share the rest.
 LIVE_RESERVE_MAIN = 400.0
 
-# The models a run can trade on: the current one, and the same with a shorter finish-risk model
-# (100 boosting rounds instead of 200), which did a little better on validation and on the
-# betting rules (HANDOFF section 28). `paper live` runs both side by side, each with its own
-# budget and folder, on the same reads of the feed and the books.
-MODELS: dict[str, dict[str, Any]] = {"current": {}, "shorter": {"max_iter": 100}}
+# The models a run can trade on, each a set of finish-risk settings laid over the current
+# model's. `paper live` runs them side by side, each with its own budget and folder, on the same
+# reads of the feed and the books. Only the current model is left: the shorter finish-risk
+# model (100 boosting rounds) that ran beside it in October 2026 is now its own setting.
+MODELS: dict[str, dict[str, Any]] = {"current": {}}
 # Traders acting at the same moment share a read made this recently.
 SHARE_S = 1.5
 

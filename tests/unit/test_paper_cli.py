@@ -13,8 +13,9 @@ from fightprob.paper import cli
 def test_each_model_has_its_own_folder() -> None:
     base = Path("data/paper/2026-10-17-event-1332")
     assert cli.run_folder(base, "current") == base
-    assert cli.run_folder(base, "shorter") == Path("data/paper/2026-10-17-event-1332-shorter")
-    assert cli.MODELS["shorter"] == {"max_iter": 100} and cli.MODELS["current"] == {}
+    assert cli.run_folder(base, "other") == Path("data/paper/2026-10-17-event-1332-other")
+    # The shorter finish-risk model became the current one's own setting (100 rounds).
+    assert cli.MODELS == {"current": {}}
 
 
 def test_a_model_kept_by_older_code_is_refused_and_a_current_one_loads(tmp_path: Path) -> None:

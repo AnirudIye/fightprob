@@ -866,7 +866,7 @@ uv run fightprob video moves           # forward movement and who is on top, aga
 | [shortlikeafox/ultimate_ufc_dataset](https://github.com/shortlikeafox/ultimate_ufc_dataset) | Closing sportsbook odds and method-of-victory prices, 2010 to March 2026 | Pinned commit and SHA-256 |
 | [komaksym/UFC-DataLab](https://github.com/komaksym/UFC-DataLab) | Judges' total scores, 2020 to 2024 | Pinned commit and SHA-256 |
 | Kalshi public API | Every trade in UFC winner markets since May 2025 | No account needed |
-| Polymarket public API | Trade prints of fight winner markets since November 2025 (the most recent 10,000 or so per market) | No account needed |
+| Polymarket public API | Trade prints of fight winner markets since November 2025 (for fights before November 2026, only the most recent 10,000 or so per market) | No account needed |
 | YouTube channel listings | Ids, titles and durations of full-fight uploads | Metadata only |
 
 No video, market data or third-party statistics are stored in this repository: `data/`

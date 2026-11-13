@@ -68,29 +68,6 @@ def predict(features: Array, weights: Array) -> Array:
     return probabilities
 
 
-@dataclass
-class RoundModel:
-    """One weight vector per round break (after round 1, 2, ...)."""
-
-    weights: dict[int, Array]
-
-    @classmethod
-    def fit(cls, checkpoints: pl.DataFrame, l2: float = 1.0) -> RoundModel:
-        weights = {}
-        for (after_round,), group in checkpoints.group_by("after_round"):
-            labels = group["a_won"].cast(pl.Float64).to_numpy()
-            weights[int(str(after_round))] = fit_logistic(design_matrix(group), labels, l2)
-        return cls(weights)
-
-    def predict(self, checkpoints: pl.DataFrame) -> pl.DataFrame:
-        """Return the checkpoints with a `p_model` column."""
-        parts = []
-        for (after_round,), group in checkpoints.group_by("after_round"):
-            probabilities = predict(design_matrix(group), self.weights[int(str(after_round))])
-            parts.append(group.with_columns(p_model=pl.Series(probabilities)))
-        return pl.concat(parts).sort("event_date", "fight_id", "after_round")
-
-
 # From this round break on the fights are too few for a fit of their own.
 LAST_BREAK = 3
 

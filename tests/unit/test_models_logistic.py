@@ -5,11 +5,9 @@ import polars as pl
 import pytest
 
 from fightprob.eval.checkpoints import STAT_COLUMNS
-from fightprob.eval.metrics import summarise
 from fightprob.models.logistic import (
     DIFFERENTIALS,
     EvidenceModel,
-    RoundModel,
     design_matrix,
     evidence_matrix,
     fit_logistic,
@@ -38,15 +36,6 @@ def _checkpoints(rows: int, seed: int = 0) -> pl.DataFrame:
     return pl.DataFrame(data)
 
 
-def _mirror(checkpoints: pl.DataFrame) -> pl.DataFrame:
-    """The same fights with fighters A and B swapped."""
-    swapped = {}
-    for name in (*STAT_COLUMNS, "rounds_led"):
-        swapped[f"{name}_a"] = pl.col(f"{name}_b")
-        swapped[f"{name}_b"] = pl.col(f"{name}_a")
-    return checkpoints.with_columns(prior=1 - pl.col("prior"), a_won=~pl.col("a_won"), **swapped)
-
-
 def test_design_matrix_has_the_prior_logit_and_scaled_differentials() -> None:
     checkpoints = _checkpoints(4)
     matrix = design_matrix(checkpoints)
@@ -65,22 +54,6 @@ def test_fit_recovers_the_weights_that_generated_the_data() -> None:
     weights = fit_logistic(features, labels, l2=1e-6)
     assert weights == pytest.approx(true_weights, abs=0.08)
     assert predict(np.zeros((1, 2)), weights)[0] == pytest.approx(0.5)  # no intercept
-
-
-def test_swapping_the_fighters_flips_the_probability_exactly() -> None:
-    checkpoints = _checkpoints(600)
-    model = RoundModel.fit(checkpoints)
-    forward = model.predict(checkpoints).sort("fight_id")["p_model"].to_numpy()
-    mirrored = model.predict(_mirror(checkpoints)).sort("fight_id")["p_model"].to_numpy()
-    assert forward + mirrored == pytest.approx(1.0)
-
-
-def test_model_beats_the_prior_when_strikes_carry_information() -> None:
-    train, test = _checkpoints(4000, seed=2), _checkpoints(2000, seed=3)
-    scored = RoundModel.fit(train).predict(test).with_columns(p_prior=pl.col("prior"))
-    summary = summarise(scored, {"model": "p_model", "prior": "p_prior"})
-    assert (summary["model_acc"] > summary["prior_acc"] + 0.1).all()
-    assert (summary["model_logloss"] < summary["prior_logloss"]).all()
 
 
 def test_evidence_changes_sign_with_the_fighters_and_late_breaks_share_a_fit() -> None:

@@ -32,20 +32,20 @@ class RawFile:
         return root / self.source / Path(self.path).name
 
 
-_UFCSTATS = ("ufcstats", "Greco1899/scrape_ufc_stats", "5e38ebeb9bb854c9ab4359f8f6f5b444328c555c")
+_UFCSTATS = ("ufcstats", "Greco1899/scrape_ufc_stats", "c742842f29466758fedc3906dbad28d6d320a8da")
 _DATALAB = ("datalab", "komaksym/UFC-DataLab", "3268146c05211de9deab8b9b4c0bb4a954815f0b")
 _ODDS = ("odds", "shortlikeafox/ultimate_ufc_dataset", "31d2941509506c9f20e02a5f1de9c253c5289f9c")
 
 RAW_FILES: tuple[RawFile, ...] = (
     # Round-by-round statistics scraped from ufcstats.com, refreshed daily upstream.
     RawFile(*_UFCSTATS, "ufc_fight_stats.csv",
-            "758ca57cb4c11b9cfdd33c649c8938ddff920495339e5070014590eb17865c2f", "GPL-3.0"),
+            "f5b316d5e745bd89da921b2c9711ec9209c2fa39dcbcd80bcb063b62d9175bcb", "GPL-3.0"),
     RawFile(*_UFCSTATS, "ufc_fight_results.csv",
-            "e1616c4378d78771d4e308df67a9f1dcc41fa951a21783d1864eef2e94156974", "GPL-3.0"),
+            "b99d94a82984f07ec34d9f04423fd7edd67ea28c365621a144e05aec64f3a840", "GPL-3.0"),
     RawFile(*_UFCSTATS, "ufc_fight_details.csv",
-            "fbdb258d163e9b336e53a5d5f2935c0fc30089366d406c78baa60a0804d86131", "GPL-3.0"),
+            "9e825e7413b56ccff2889e7b9ca0bea3d90bb48480459c0d9d45825d4b737776", "GPL-3.0"),
     RawFile(*_UFCSTATS, "ufc_event_details.csv",
-            "f8dc81682ed176b1a6bb32dfee19cdbe41eca704db57566d60f74ae43052cc40", "GPL-3.0"),
+            "07355c6e414bb5932a7a0f97e4088388ff7391876b7a9ab792433c83f5285841", "GPL-3.0"),
     RawFile(*_UFCSTATS, "ufc_fighter_tott.csv",
             "3296e67941f984cd5484488226e5a5d94de3249c63fe289fbc66d98546311ea1", "GPL-3.0"),
     RawFile(*_UFCSTATS, "ufc_fighter_details.csv",

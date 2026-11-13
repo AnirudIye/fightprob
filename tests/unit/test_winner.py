@@ -214,3 +214,27 @@ def test_rising_columns_hold_every_statistic_but_the_attempt_counts() -> None:
     round_layout = [stats.get(value) for value in round_features(pairs)[0][0]]
     assert {n for i, n in enumerate(round_layout) if i not in ROUND_RISING} == set(ATTEMPTS)
     assert max(ROUND_RISING) < len(round_layout)
+
+
+def test_reading_every_break_from_the_same_table_changes_nothing() -> None:
+    plain = fit_models(FIGHTS, ROUNDS, JUDGE_ROUNDS, CUT, None, **FAST)
+    same = fit_models(
+        FIGHTS, ROUNDS, JUDGE_ROUNDS, CUT, None, as_read=lambda table, k: table, **FAST
+    )
+    later = FIGHTS.filter(pl.col("event_date") >= CUT)
+    for column in ("p_sim", "p_direct", "p_logistic"):
+        assert (
+            predict(same, later, ROUNDS)[column].to_list()
+            == predict(plain, later, ROUNDS)[column].to_list()
+        )
+
+
+def test_each_break_is_built_from_its_own_reading() -> None:
+    asked: list[int] = []
+
+    def reading(table: pl.DataFrame, k: int) -> pl.DataFrame:
+        asked.append(k)
+        return table
+
+    fit_models(FIGHTS, ROUNDS, JUDGE_ROUNDS, CUT, None, as_read=reading, **FAST)
+    assert asked == [1, 2, 3, 4]

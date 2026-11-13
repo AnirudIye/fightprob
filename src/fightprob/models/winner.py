@@ -12,6 +12,7 @@ Every model is fitted only on fights before a cut-off date.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -91,6 +92,7 @@ def fit_models(
     position_rounds: pl.DataFrame | None = None,
     *,
     hazard_params: dict[str, Any] | None = None,
+    as_read: Callable[[pl.DataFrame, int], pl.DataFrame] | None = None,
     **boosting: Any,
 ) -> WinnerModels:
     """Fit every base model on fights strictly before `before`.
@@ -98,14 +100,32 @@ def fit_models(
     The finish-risk model starts from `HAZARD_PARAMS` and the scorer of rounds still to come
     from `FUTURE_PARAMS`. Extra keyword arguments override the boosted models' settings, those
     two included; `hazard_params` overrides them for the finish-risk model alone.
+
+    `as_read(rounds, k)` returns the rounds table as it stood at the break after round `k`.
+    When given, the training states for break `k` are built from that table, the scorecard
+    model's reading of each round included. The scorecard model is still fitted on `rounds`.
     """
     past = fights.filter(pl.col("event_date") < before)
     scored = judge_rows(judge_rounds, round_pairs(rounds), past)
     scorer = RoundScorer(AntisymmetricBinary(ROUND_RISING, **boosting)).fit(scored)
 
-    states = checkpoint_states(
-        past, rounds, round_probabilities(scorer, past, rounds), position_rounds
-    ).filter(pl.col("prior").is_not_null())
+    if as_read is None:
+        states = checkpoint_states(
+            past, rounds, round_probabilities(scorer, past, rounds), position_rounds
+        )
+    else:
+        parts = []
+        for k in range(1, MAX_ROUNDS):
+            table = as_read(rounds, k)
+            probabilities = round_probabilities(scorer, past, table)
+            parts.append(
+                checkpoint_states(past, table, probabilities, position_rounds).filter(
+                    pl.col("after_round") == k
+                )
+            )
+        # The order `checkpoint_states` returns its rows in.
+        states = pl.concat(parts).sort("event_date", "fight_id", "after_round")
+    states = states.filter(pl.col("prior").is_not_null())
     # Finish risk: only rounds the fight actually reached.
     reached = future_rounds(states, MAX_ROUNDS).filter(
         pl.col("target_round") <= pl.col("end_round")

@@ -37,10 +37,16 @@ def stacked(
     return weights, 1 / (1 + np.exp(-scored @ weights))
 
 
-def ablate(validation: pl.DataFrame, holdout: pl.DataFrame, names: dict[str, str]) -> pl.DataFrame:
+def ablate(
+    validation: pl.DataFrame,
+    holdout: pl.DataFrame,
+    names: dict[str, str],
+    against: str | None = None,
+) -> pl.DataFrame:
     """One row per set of base models (columns of `names`, largest set first): its weights,
-    hold-out accuracy and log-loss, and each against the full stack with a 95% interval
-    from resampling fights."""
+    hold-out accuracy and log-loss, and each against a reference with a 95% interval from
+    resampling fights. The reference is the column `against` of the hold-out (a model whose
+    weights were fixed, not fitted here), or by default the fitted stack of the full set."""
     columns = list(names)
     sets = [kept for size in range(len(columns), 0, -1) for kept in combinations(columns, size)]
     scored = holdout
@@ -49,7 +55,7 @@ def ablate(validation: pl.DataFrame, holdout: pl.DataFrame, names: dict[str, str
         weights, probability = stacked(validation, holdout, kept)
         scored = scored.with_columns(pl.Series(f"set_{index}", probability))
         found.append((kept, f"set_{index}", weights))
-    full = found[0][1]
+    full = against or found[0][1]
     rows = []
     for kept, column, weights in found:
         gap_acc, low_acc, high_acc = bootstrap_gap(scored, column, full, correct)

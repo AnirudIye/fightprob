@@ -64,22 +64,27 @@ video is involved yet. The model stacks three predictors: a simulator (finish ri
 each remaining round, plus a decision probability from estimated scorecards), a boosted
 classifier on the state of the fight, and a logistic regression. Everything is fitted on
 fights before 7 October 2023 and tested on the 1,000 most recent fights that have a
-pre-fight price. These tables measure the model as it stood before November 2026; [the
-prior-updating model](#the-prior-updating-model-from-a-16-entrant-knockout) describes what
-replaced it.
+pre-fight price. Each table gives the model as it stood before November 2026 (the previous
+model) and, beside it, [the prior-updating
+model](#the-prior-updating-model-from-a-16-entrant-knockout) that replaced it (the current
+model). The knockout designed the current model on fights from May 2023 to April 2025 and
+picked it on fights from September 2025 to March 2026, all of them among these test fights,
+so its figures in these tables describe it without testing it. Its tests are the sealed fights
+and the fights after 10 October 2026, both in that section.
 
-| After round | Test fights | Model | Pre-fight favourite | Stat-sheet leader |
-|---|---|---|---|---|
-| 1 | 1,000 | 71.3% | 68.6% | 66.9% |
-| 2 | 790 | 79.9% | 68.9% | 72.7% |
-| 3 (five-round fights) | 80 | 83.8% | 60.0% | 78.1% |
-| 4 (five-round fights) | 71 | 84.5% | 60.6% | 83.1% |
+| After round | Test fights | Previous model | Current model | Pre-fight favourite | Stat-sheet leader |
+|---|---|---|---|---|---|
+| 1 | 1,000 | 71.3% | 71.7% | 68.6% | 66.9% |
+| 2 | 790 | 79.9% | 79.5% | 68.9% | 72.7% |
+| 3 (five-round fights) | 80 | 83.8% | 86.3% | 60.0% | 78.1% |
+| 4 (five-round fights) | 71 | 84.5% | 85.9% | 60.6% | 83.1% |
 
-Across all 1,941 test checkpoints the model picks 75.8% correctly, against 68.1% for the
-favourite and 70.4% for the stat-sheet leader; both gaps have a 95% bootstrap interval,
-clustered by fight, that excludes zero. Two caveats: after round 1 the lead over the
+Across all 1,941 test checkpoints the previous model picks 75.8% correctly and the current
+model 76.0% (log-loss 0.4886 and 0.4797), against 68.1% for the favourite and 70.4% for the
+stat-sheet leader; each model's gap to each baseline has a 95% bootstrap interval, clustered by
+fight, that excludes zero. Two caveats: after round 1 the previous model's lead over the
 favourite alone (+2.6 points) is not conclusive, and after rounds 3 and 4 the samples
-are too small to separate the model from the stat-sheet leader.
+are too small to separate either model from the stat-sheet leader.
 
 The scorecard model on its own agrees with the majority of the three judges on 85.8% of
 held-out rounds, against 77.4% for the stat-sheet leader.
@@ -96,13 +101,13 @@ with `uv run fightprob eval model` and `uv run fightprob eval baselines`.
 
 ### What each part of the model contributes
 
-The stack's weights refitted on the validation period for every set of its three base models,
-and scored on the same 1,941 test round breaks, each against the full stack (95% intervals
-from resampling fights):
+The previous model's stack weights refitted on the validation period for every set of its three
+base models, and scored on the same 1,941 test round breaks, each against the full stack (95%
+intervals from resampling fights):
 
 | Base models | Accuracy | Log-loss | Log-loss against the stack |
 |---|---|---|---|
-| Simulator + boosted classifier + logistic (the model) | 75.8% | 0.4886 | |
+| Simulator + boosted classifier + logistic (the previous model) | 75.8% | 0.4886 | |
 | Simulator + boosted classifier | 76.0% | 0.4886 | +0.0001 (-0.0030 to +0.0030) |
 | Boosted classifier alone | 75.7% | 0.4858 | -0.0028 (-0.0084 to +0.0028) |
 | Simulator alone | 75.9% | 0.4914 | +0.0028 (-0.0006 to +0.0059) |
@@ -111,8 +116,25 @@ from resampling fights):
 
 The two strongest parts are interchangeable: the simulator (finish risk and estimated
 scorecards) and the boosted classifier on the state of the fight each match the stack alone,
-and only the logistic regression is clearly weaker. The stack is kept because it was chosen
-on validation and costs nothing. Reproduce with `uv run fightprob eval ablation`.
+and only the logistic regression is clearly weaker. The stack was kept because it was chosen
+on validation and costs nothing.
+
+The current model's weights are fixed (0.25, 0.25 and 0.5), and an evidence model stands where
+the logistic regression stood. Here each set's weights are fitted on the validation period and
+the set is compared with the current model itself:
+
+| Base models | Accuracy | Log-loss | Log-loss against the current model |
+|---|---|---|---|
+| The current model (fixed weights) | 76.0% | 0.4797 | |
+| Simulator + boosted classifier + evidence (fitted weights) | 75.9% | 0.4798 | +0.0001 (-0.0013 to +0.0015) |
+| Evidence model alone | 75.9% | 0.4803 | +0.0006 (-0.0021 to +0.0032) |
+| Boosted classifier alone | 75.8% | 0.4820 | +0.0023 (-0.0015 to +0.0062) |
+| Simulator alone | 75.8% | 0.4871 | +0.0074 (+0.0022 to +0.0126) |
+
+Fitting the weights gains nothing over the fixed ones, the evidence model alone matches the
+whole, and the simulator alone is now the one part clearly weaker. The current model was
+designed on some of these fights, so the table shows how its parts relate and says nothing
+about its accuracy on new fights. Reproduce with `uv run fightprob eval ablation`.
 
 ### Against the live market
 
@@ -126,24 +148,31 @@ than 295 s or longer than 720 s, which no real round is.
 
 | | Correct picks | Log-loss |
 |---|---|---|
-| Model (round statistics only) | 75.1% | 0.506 |
+| Previous model (round statistics only) | 75.1% | 0.506 |
+| Current model (round statistics only) | 75.1% | 0.498 |
 | Kalshi, 60 s before the bell | 76.1% | 0.488 |
 | Kalshi, at the bell | 79.3% | 0.460 |
 | Kalshi, 60 s after the bell | 78.9% | 0.457 |
-| Equal blend of model and Kalshi (+60 s) | 77.9% | 0.463 |
+| Equal blend of previous model and Kalshi (+60 s) | 77.9% | 0.463 |
+| Equal blend of current model and Kalshi (+60 s) | 77.5% | 0.459 |
 | Pre-fight favourite | 67.1% | 0.625 |
 | Stat-sheet leader | 70.5% | |
 
-**The market is better than the model.** At the bell the model trails by 4.2 points
+**The market is better than the model.** At the bell the previous model trails by 4.2 points
 (95% interval 1.2 to 7.6, resampling fights) and by 0.046 in log-loss (0.014 to 0.080).
 The model with the whole round's statistics is about level with the price from a minute
 before the round ended (1.0 points behind, interval -4.5 to +2.3). Averaging the model
 with the price does not improve on the price (log-loss +0.007, interval -0.010 to
 +0.024), so round statistics add nothing detectable to what the market already knows.
 That is the gap the video work has to close. Two caveats: the model uses the final
-official statistics, which may differ slightly from what was available live, and the
+official statistics, which the live feed revises after each round, and the
 samples after rounds 3 and 4 are 35 and 32 fights. Reproduce with
 `uv run fightprob eval market`.
+
+The current model trails the price at the bell by the same 4.2 points (1.0 to 7.5) and by
+0.038 in log-loss (0.006 to 0.072), and its blend with the price is level with the price
+(log-loss +0.002, -0.015 to +0.019). The knockout picked the current model on some of these
+fights, so the narrower gap describes them and the market still wins on them.
 
 ### The model, Kalshi and Polymarket side by side
 
@@ -153,24 +182,27 @@ round breaks of 308 test fights, 15 November 2025 to 10 October 2026):
 
 | | Correct picks | Log-loss |
 |---|---|---|
-| Model (round statistics only) | 75.6% | 0.497 |
+| Previous model (round statistics only) | 75.6% | 0.497 |
+| Current model (round statistics only) | 75.9% | 0.490 |
 | Kalshi | 79.0% | 0.452 |
 | Polymarket | 78.7% | 0.452 |
 
 | Pair | Same pick | Mean gap in probability | More than 5 points apart | More than 10 |
 |---|---|---|---|---|
 | Kalshi and Polymarket | 97.2% | 1.7 points | 3.1% | 0.7% |
-| Model and Kalshi | 82.4% | 11.5 points | 63.9% | 41.8% |
-| Model and Polymarket | 82.8% | 11.5 points | 64.5% | 42.0% |
+| Previous model and Kalshi | 82.4% | 11.5 points | 63.9% | 41.8% |
+| Previous model and Polymarket | 82.8% | 11.5 points | 64.5% | 42.0% |
+| Current model and Kalshi | 82.8% | 11.7 points | 64.9% | 42.3% |
+| Current model and Polymarket | 82.4% | 11.7 points | 63.7% | 41.7% |
 
 The two venues are the same price for practical purposes: Polymarket minus Kalshi is
 -0.3 points of accuracy (95% interval -1.7 to +1.1) and 0.000 in log-loss (-0.004 to
-+0.004). All three pick the same fighter at 81.2% of these round breaks. The model
++0.004). All three pick the same fighter at 81.2% of these round breaks. Either model
 usually picks the same fighter as the venues but sits about 11 points away from them,
-and it is the less accurate of the two views. Reproduce with
-`uv run fightprob eval venues`.
+and it is the less accurate of the two views: the current model is 0.038 behind Kalshi in
+log-loss here (0.002 to 0.075). Reproduce with `uv run fightprob eval venues`.
 
-One fight in full, from the most recent card in the data (models fitted on earlier
+One fight in full, from the 10 October 2026 card (the previous model, fitted on earlier
 fights only): `uv run fightprob eval fight allen duncan`.
 
 | P(Brendan Allen wins) | Model | Kalshi | Polymarket |

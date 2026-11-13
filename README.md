@@ -530,6 +530,19 @@ against finishes pays little (+4% on every one, +14% from ten points). Seven of 
 positive. Both decisions together are the distance bet, so this is the same bias a third time,
 on the same fights, with more room to trade.
 
+The figures above are the previous model's. With the current model the three rules pay about
+the same on the later fights, each taking at most $500 a signal over five minutes:
+
+| Rule | Previous model | Current model |
+|---|---|---|
+| "Goes the distance", model ten points above the price | +21% on $59,665 (-6% to +46%) | +22% on $59,739 (-5% to +49%) |
+| "The fight lasts", model's finish chance under the price | +41% on $12,403 (+13% to +66%) | +42% on $12,714 (+15% to +67%) |
+| A fighter by decision, model ten points above the price | +41% on $78,018 (-4% to +87%) | +39% on $81,712 (-1% to +87%) |
+
+The rules were fixed before the knockout, which judged entrants on the winner's probability
+alone. The current model's design fights still overlap these months, so its column describes
+it; the cards after 10 October 2026 are its test.
+
 ### Paper trading during a card
 
 `fightprob paper live` runs the three in-fight rules above during a real card, on paper. It
@@ -540,9 +553,10 @@ decision, distance and round-of-finish contracts, and writes a simulated buy whe
 model is ten points or more above the ask: the displayed asks are taken cheapest first, at
 most $50 a contract a break, with Kalshi's taker fee, and $1,000 for the whole card (fees
 included; a buy is cut to what is left, and once it is gone the signals are still written
-down), of which $400 is kept for the main card. It runs two models side by side on the same
-reads of the feed and the books, each with its own budget and folder: the current one, and
-the same with a shorter finish-risk model (100 boosting rounds instead of 200; `--models`).
+down), of which $400 is kept for the main card. On the two October cards a second model ran
+beside it on the same reads of the feed and the books, with its own budget and folder: the
+same model with a shorter finish-risk model (100 boosting rounds instead of 200). The current
+model has that setting itself, so the second trader is gone.
 The rehearsals below used $500 a buy and no budget, to compare with the backtests. Every "order" is a line in a file;
 Kalshi is read through its public API, which has no way to place one. A round that ended with
 time on the clock, a logged "fight over" or a result on the fight's page stops it from acting.
@@ -557,7 +571,9 @@ fitted on fights before each card; its probabilities were within 0.014 of the ba
 average (fitted on other dates), and identical whether read from the feed's statistics or the
 official ones. Its paper buys made $38,803 on $117,288 (+33%; fight-clustered 95% range +11%
 to +55%), and +28% on the fights from April (+4% to +54%, 559 buys of 179 fights): decision
-+32%, distance +20%, "lasts" +68%. 20 of the 35 cards made money. The stand-in books are
++32%, distance +20%, "lasts" +68%. 20 of the 35 cards made money. Replayed on 12 November
+2026 with the current model, the same 35 cards made $41,959 on $117,014 (+36%): $3,156 more
+than the previous model, a difference these fights do not settle (-$922 to +$7,863). The stand-in books are
 trades that went to someone else, so live fills will be smaller and worse; the live run is
 the test of that. `feed mark`
 logs a key press each time a video stream shows a round ending; `feed delay` sets those
@@ -603,7 +619,9 @@ from one buy the final figures supported and the live ones did not; on 17 Octobe
 Every backtest here is scored on final figures. Re-scored with the newest round's figures
 perturbed the way the live ones were (the 18 observed revisions, drawn at random, 10 seeds), the
 model loses about a point of accuracy on the hold-out (75.8% to 74.7%; log-loss +0.016, +0.023
-if every round is perturbed). The 35 rehearsed cards make +$35,200 instead of +$38,803 (+30.8%
+if every round is perturbed). The current model loses more (76.0% to 74.8%; log-loss +0.022,
++0.030 if every round is perturbed; 5 seeds), which cuts its lead over the previous model from
+0.009 on final figures to 0.003 on perturbed ones. The previous model's 35 rehearsed cards make +$35,200 instead of +$38,803 (+30.8%
 instead of +33.1%; the change is -9%, 95% range -$8,300 to +$1,200), almost all of it on the
 decision rule; the distance and "lasts" rules hardly move. The trader now logs every round's
 statistics as it read them at each break, so each card adds to this measurement.

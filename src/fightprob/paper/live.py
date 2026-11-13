@@ -70,6 +70,7 @@ TOO_LATE = timedelta(seconds=90)
 
 CHECKPOINTS = "checkpoints.jsonl"
 ORDERS = "orders.jsonl"
+READS = "reads.jsonl"
 
 # The feed's name for each statistic the model reads; strike locations are significant ones.
 FEED_STATS = {
@@ -458,6 +459,11 @@ class Recording:
         return state
 
 
+def due_reads(since_bell_s: float, done: frozenset[int], offsets: tuple[int, ...]) -> list[int]:
+    """The settle-log offsets whose time has come and that have not been read, earliest first."""
+    return sorted(offset for offset in offsets if offset <= since_bell_s and offset not in done)
+
+
 @dataclass
 class Sources:
     """Where the trader reads from: the fight's live page by feed id, a market's order book
@@ -485,6 +491,10 @@ class Trader:
     # only if the video agrees with the feed about the round.
     vision: Callable[[Json, int], Json | None] | None = None
     log: Callable[[str], None] = print
+    # Seconds after each bell at which the fight's page is read again and logged (`READS`), to
+    # see when UFC's figures settle. These reads never feed a decision.
+    settle_offsets: tuple[int, ...] = ()
+    settled: dict[tuple[str, int], set[int]] = field(default_factory=dict)
     priors: dict[str, float | None] = field(default_factory=dict)
     done: dict[tuple[str, int], str] = field(default_factory=dict)
     retry_at: dict[tuple[str, int], datetime] = field(default_factory=dict)
@@ -515,6 +525,10 @@ class Trader:
             self.done[(row["fight_id"], row["after_round"])] = row["status"]
             if row.get("prior") is not None:
                 self.priors[row["fight_id"]] = row["prior"]
+        for row in read_lines(self.out / READS):  # a restart reads no offset twice
+            self.settled.setdefault((row["fight_id"], row["after_round"]), set()).add(
+                row["offset_s"]
+            )
 
     def _prelims_spent(self) -> float:
         return sum(cost for fight, cost in self.spent_by_fight.items() if fight not in self._main)
@@ -583,6 +597,8 @@ class Trader:
                 )
             for number, bell in sorted(state["bells"].items()):
                 key = (key_id, number)
+                if self.settle_offsets and bell is not None:
+                    self._settle(fight, number, bell, state["over"], now)
                 if key in self.done or bell is None or now < bell + AFTER_BELL:
                     waiting = waiting or key not in self.done
                     continue
@@ -601,6 +617,34 @@ class Trader:
                 else:
                     self.done[key] = status
         return self.recording.final(now) and not waiting
+
+    def _settle(self, fight: Json, number: int, bell: datetime, over: bool, now: datetime) -> None:
+        """Log a fight's statistics again at each settle offset after a bell."""
+        read = self.settled.setdefault((fight["fight_id"], number), set())
+        due = due_reads((now - bell).total_seconds(), frozenset(read), self.settle_offsets)
+        if not due:
+            return
+        read.update(due)
+        if over or number >= fight["scheduled_rounds"]:
+            return
+        try:
+            page = self.sources.fight(fight["live_fight_id"]) or {}
+        except Exception as error:  # an extra read that fails must not stop the card
+            self.log(f"{fight['fighter_a']} vs {fight['fighter_b']} R{number}: {error!r}")
+            return
+        if finished(page):
+            read.update(self.settle_offsets)
+            return
+        rounds = round_rows(page, fight["fight_id"], fight["a_id"])
+        # A read that serves several offsets (the trader was held up) is logged under the latest.
+        row = {
+            "fight_id": fight["fight_id"],
+            "after_round": number,
+            "offset_s": due[-1],
+            "read_ts": now,
+            "statistics": rounds.filter(pl.col("round") <= number).to_dicts(),
+        }
+        self._write(READS, [row])
 
     def _checkpoint(
         self, fight: Json, number: int, bell: datetime, over: bool, now: datetime

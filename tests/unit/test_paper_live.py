@@ -468,3 +468,59 @@ def test_with_vision_the_trader_waits_for_the_video_then_holds_back(
         late.step(BELL + timedelta(seconds=seconds))
     (order,) = live.read_lines(tmp_path / "late" / "out" / live.ORDERS)
     assert order["contracts"] == 0 and order["blocked"] == "no video"
+
+
+def test_a_settle_read_is_due_once_its_offset_has_passed() -> None:
+    assert live.due_reads(46.0, frozenset({10, 20}), (10, 20, 45, 60, 90)) == [45]
+    assert live.due_reads(9.9, frozenset(), (10, 20)) == []
+    assert live.due_reads(25.0, frozenset(), (20, 10)) == [10, 20]
+
+
+def _settle_run(
+    folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    offsets: tuple[int, ...],
+    page: dict[str, object] | None = None,
+) -> None:
+    """One break of one fight, stepped second by second to 100 s after the bell."""
+    monkeypatch.setattr(live.Trader, "_prior", lambda self, fight_id, first_bell: 0.55)
+    trader = _trader(folder, [page or _page(1)] * 400, monkeypatch)
+    trader.settle_offsets = offsets
+    for seconds in range(101):
+        trader.step(BELL + timedelta(seconds=seconds))
+
+
+def test_the_settle_log_has_one_row_for_each_offset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _settle_run(tmp_path, monkeypatch, (10, 20, 45, 60, 90))
+    rows = live.read_lines(tmp_path / "out" / live.READS)
+    assert [row["offset_s"] for row in rows] == [10, 20, 45, 60, 90]
+    assert {(row["fight_id"], row["after_round"]) for row in rows} == {("13300", 1)}
+    assert rows[2]["read_ts"] == (BELL + timedelta(seconds=45)).isoformat()
+    (checkpoint,) = live.read_lines(tmp_path / "out" / live.CHECKPOINTS)
+    assert rows[2]["statistics"] == checkpoint["statistics"]  # written as the checkpoint's are
+
+
+def test_without_offsets_there_is_no_settle_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _settle_run(tmp_path, monkeypatch, ())
+    assert not (tmp_path / "out" / live.READS).exists()
+
+
+def test_a_fight_that_ended_in_the_round_has_no_settle_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _settle_run(tmp_path, monkeypatch, (10, 20), {**_page(1), "Result": {"Method": "KO/TKO"}})
+    assert not (tmp_path / "out" / live.READS).exists()
+
+
+def test_the_settle_log_changes_no_checkpoint_and_no_buy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _settle_run(tmp_path / "with", monkeypatch, (10, 20, 45, 60, 90))
+    _settle_run(tmp_path / "without", monkeypatch, ())
+    for name in (live.CHECKPOINTS, live.ORDERS):
+        logged = (tmp_path / "with" / "out" / name).read_text()
+        assert logged and logged == (tmp_path / "without" / "out" / name).read_text()

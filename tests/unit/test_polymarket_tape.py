@@ -62,6 +62,11 @@ def test_trades_are_stored_in_fixed_point_and_time_order() -> None:
     assert frame["size_e2"][1] == 1234 and frame["taker_bought"][1] is False
 
 
+def test_a_print_the_api_could_not_tie_to_an_outcome_is_left_out() -> None:
+    frame = trades_frame("s", [_print(0, 999, "BUY", 0.5, 1), _print(1, 1, "BUY", 0.4, 2)])
+    assert frame["outcome_index"].to_list() == [1]
+
+
 def test_trades_follow_the_cursor_to_the_last_page() -> None:
     asked: list[dict[str, str]] = []
 

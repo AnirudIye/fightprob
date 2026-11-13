@@ -51,6 +51,7 @@ def trades_frame(slug: str, raw: Iterable[Json]) -> pl.DataFrame:
             ),
         }
         for t in raw
+        if t["outcome_index"] in (0, 1)  # 999 marks a fill the API could not tie to an outcome
     ]
     return pl.DataFrame(rows, schema=TRADE_SCHEMA).sort("ts")
 

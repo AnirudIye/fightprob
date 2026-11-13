@@ -27,9 +27,9 @@ Frozen for evaluation on 23 October 2026 (data to 10 October 2026). In short:
   advance on 45 unseen fights; a strike spotter learned from UFC's per-round counts did not
   (no-go on its development fights); the impact head was not started; and a paper trader that
   buys only where the video agrees with the feed did worse than the plain model on 39 past cards.
-- **Tried and not kept:** judges' known biases, fighters' finish histories and styles, weight
-  class, position times, sportsbook method prices, age and reach. None cleared its bar on
-  validation.
+- **Tried and not kept:** judges' known biases and per-judge leanings, fighters' records with the
+  judges, finish histories and styles, weight class, position times, sportsbook method prices,
+  age and reach. None cleared its bar on validation.
 
 What is built: data, market backfill and the stats-only winner model, measured against the
 live Kalshi and Polymarket prices. The video work's first step ran on 30 fights: the fight clock is read off the broadcast (the official
@@ -217,6 +217,19 @@ defence) or matchup terms improve whether a fight goes the distance; weight clas
 (-0.005, -0.013 to +0.003). Any added column costs this boosted model a little on its own (a
 placebo of 14 noise columns: +0.003 to +0.009), so styles, about 0.01 better than noise on the
 winner, may carry some information without beating the model.
+
+**Fighters and judges in the scorecard model (29 October).** Three more candidates were scored
+on validation judge-rounds (8,226 rounds, 2021 to 6 October 2023) under a rule fixed in advance,
+and none is kept:
+- **A fighter's record with the judges:** how many more rounds than their statistics they won
+  before. It points the right way but is not shown: -0.0016 judge-round log-loss, -0.0038 to
+  +0.0004.
+- **The leanings of the judges named in earlier decisions on the same card:** -0.0004, -0.0009
+  to +0.0001. UFC's feed names a fight's judges only with its result, but by the later fights
+  of a card most of the night's judges are known.
+- **Weighting recent rounds more:** worse within the training years at every half-life tried.
+
+Even the actual judges' own leanings do not help (+0.0002), so the scorecard model is unchanged.
 
 A model that also reads the Kalshi price does beat the current model on new fights.
 With weights fitted on fights before April 2026 (0.95 on the price at the bell, 0.42 on

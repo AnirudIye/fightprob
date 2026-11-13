@@ -11,14 +11,26 @@ This is a research project. It places no orders and holds no real money.
 
 ## Status
 
-Frozen for evaluation on 23 October 2026 (data to 10 October 2026). In short:
+A new model replaced the previous one on 7 November 2026, the winner of a 16-entrant knockout.
+On the fights kept sealed until the knockout ended (April to 10 October 2026, 378 round breaks)
+its log-loss is 0.5324 against the previous model's 0.5537, a change of -0.0213 (95% interval
+-0.0458 to +0.0010). On the four cards held since, which nothing in the knockout had seen (17
+October to 7 November, 69 round breaks of 38 fights), it scores 0.5157 against 0.5695: -0.0538
+(-0.0983 to -0.0167).
+
+The tables below were frozen on 23 October 2026 on data to 10 October 2026; the data now runs
+to 7 November 2026. In short:
 
 - **The stats-only winner model** picks the winner at 75.8% of the 1,941 round breaks of the
-  1,000 most recent fights, against 68.1% for the pre-fight favourite and 70.4% for the
-  stat-sheet leader (both gaps exclude zero). Either of its two strongest parts on its own,
-  the simulator or the boosted classifier, does as well as the full stack.
+  1,000 most recent fights to 10 October (76.0% for the current model), against 68.1% for the
+  pre-fight favourite and 70.4% for the stat-sheet leader (both gaps exclude zero). Either of
+  the previous model's two strongest parts on its own, the simulator or the boosted classifier,
+  does as well as its full stack.
 - **The market is better.** At the bell Kalshi's price is 4.2 points more accurate (1.2 to
   7.6) on the 814 round breaks it priced, and the round statistics add nothing detectable to it.
+  The current model trails by the same 4.2 points and by 0.038 in log-loss where the previous
+  one trailed by 0.046. On the 69 newest round breaks its log-loss is 0.017 below Kalshi's, a
+  margin 38 fights cannot tell from zero (-0.093 to +0.056).
 - **Paper trading** on where the model and Kalshi's prop markets disagree (decision, distance,
   "lasts") made money in backtests and in rehearsals of 35 past cards; the first live paper
   card (17 October, 12 finishes in 13 fights) lost $774 of $1,000.

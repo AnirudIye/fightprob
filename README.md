@@ -42,6 +42,13 @@ to 7 November 2026. In short:
 - **Tried and not kept:** judges' known biases and per-judge leanings, fighters' records with the
   judges, finish histories and styles, weight class, position times, sportsbook method prices,
   age and reach. None cleared its bar on validation.
+  Three more missed gates fixed in advance on 13 November 2026: a finish-risk shift for
+  five-round fights (fitted near zero; distance log-loss -0.0010, -0.0020 to +0.0000, on 518
+  round breaks); training on round statistics perturbed like the live feed's revisions (0.0029
+  better on statistics as read, 0.0033 worse on final ones, where its gate allowed 0.0030); and
+  five signals from the stored poses (guard, hand speed, forward movement, stance and lean),
+  which did not predict the gap between Kalshi's price and the model's for fights left out
+  (correlation +0.117, -0.104 to +0.294, on 107 round breaks of 50 fights).
 
 What is built: data, market backfill and the stats-only winner model, measured against the
 live Kalshi and Polymarket prices. The video work's first step ran on 30 fights: the fight clock is read off the broadcast (the official
@@ -625,6 +632,10 @@ if every round is perturbed). The current model loses more (76.0% to 74.8%; log-
 instead of +33.1%; the change is -9%, 95% range -$8,300 to +$1,200), almost all of it on the
 decision rule; the distance and "lasts" rules hardly move. The trader now logs every round's
 statistics as it read them at each break, so each card adds to this measurement.
+Training on perturbed statistics recovers little of that +0.022: a model whose training rows
+read each break's newest round with a random live revision scores 0.0029 better on statistics
+as read (-0.0054 to -0.0003, 2,594 development breaks) and 0.0033 worse on final ones, above
+the 0.0030 its gate allowed, so the model still trains on final figures.
 
 ### The model checked against the video
 

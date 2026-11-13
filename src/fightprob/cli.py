@@ -840,22 +840,28 @@ def _score_holdout(
 
 def _eval_ablation(args: argparse.Namespace) -> int:
     """The winner model taken apart on the hold-out: every set of its base models, stacked
-    on validation, against the full stack; and the baselines against it."""
-    from fightprob.eval.ablation import ablate, stacked
+    on validation, against the model itself (fixed stack weights); and the baselines."""
+    from fightprob.eval.ablation import ablate
     from fightprob.eval.metrics import bootstrap_gap, correct, surprise
 
-    validation, holdout, _, holdout_start, holdout_fights = _score_holdout(
+    validation, holdout, weights, holdout_start, holdout_fights = _score_holdout(
         args.processed, args.holdout, args.stack_start
     )
-    names = {"p_sim": "simulator", "p_direct": "direct", "p_logistic": "logistic"}
-    _, full = stacked(validation, holdout, list(names))
-    assert np.allclose(full, holdout["p_stack"].to_numpy()), "the full set is not the stack"
-    table = ablate(validation, holdout, names)
+    names = {"p_sim": "simulator", "p_direct": "direct", "p_logistic": "evidence"}
+    table = ablate(validation, holdout, names, against="p_stack")
+    shipped = {
+        names[name]: round(float(w), 2) for name, w in zip(BASE_COLUMNS, weights, strict=True)
+    }
     print(
         f"hold-out: the {holdout_fights} most recent fights (from {holdout_start!s}), "
-        f"{holdout.height} round breaks; each set stacked on validation "
-        f"({args.stack_start!s} to {holdout_start!s}); differences against the full stack, "
-        "95% intervals from resampling fights"
+        f"{holdout.height} round breaks; the model itself: acc "
+        f"{100 * holdout.select(accuracy('p_stack')).item():.1f}%  ll "
+        f"{holdout.select(log_loss('p_stack')).item():.4f}  fixed weights {shipped}"
+    )
+    print(
+        f"each set below is stacked on validation ({args.stack_start!s} to {holdout_start!s}) "
+        "with weights fitted there; differences are against the model itself, 95% intervals "
+        "from resampling fights"
     )
     for row in table.iter_rows(named=True):
         print(

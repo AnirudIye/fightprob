@@ -2,9 +2,10 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+import httpx
 import polars as pl
 
-from fightprob.markets.polymarket import PolymarketFight
+from fightprob.markets.polymarket import PolymarketFight, PolymarketPublic
 from fightprob.markets.polymarket_tape import (
     backfill,
     fights_frame,
@@ -27,7 +28,13 @@ def _market(slug: str, first: str, second: str, day: date = date(2026, 10, 10)) 
 
 def _print(seconds: int, outcome: int, side: str, price: float, size: float) -> Json:
     stamp = int(datetime(2026, 10, 11, 1, 0, tzinfo=UTC).timestamp()) + seconds
-    return {"timestamp": stamp, "outcomeIndex": outcome, "side": side, "price": price, "size": size}
+    return {
+        "timestamp": stamp,
+        "outcome_index": outcome,
+        "side": side,
+        "price": price,
+        "size": size,
+    }
 
 
 class _Client:
@@ -53,6 +60,28 @@ def test_trades_are_stored_in_fixed_point_and_time_order() -> None:
     }  # fmt: skip
     # Size is rounded down, so the tape never overstates what traded.
     assert frame["size_e2"][1] == 1234 and frame["taker_bought"][1] is False
+
+
+def test_trades_follow_the_cursor_to_the_last_page() -> None:
+    asked: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v2/trades"
+        asked.append(dict(request.url.params))
+        if "cursor" not in request.url.params:
+            page = {"data": [_print(1, 0, "BUY", 0.6, 1)], "pagination": {"next_cursor": "c1"}}
+        else:
+            page = {"data": [_print(0, 1, "SELL", 0.4, 2)], "pagination": {"next_cursor": None}}
+        return httpx.Response(200, json=page)
+
+    client = PolymarketPublic(
+        httpx.Client(transport=httpx.MockTransport(handler)), min_interval_s=0
+    )
+    assert [t["outcome_index"] for t in client.trades("0xabc", page=1)] == [0, 1]
+    assert asked == [
+        {"condition": "0xabc", "limit": "1"},
+        {"condition": "0xabc", "limit": "1", "cursor": "c1"},  # the same filter on every page
+    ]
 
 
 def test_backfill_writes_each_fight_once_and_skips_what_is_on_disk(tmp_path: Path) -> None:

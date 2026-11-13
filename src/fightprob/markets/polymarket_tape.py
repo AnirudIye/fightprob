@@ -5,8 +5,9 @@ Layout under the output directory:
     fights.parquet
     trades/{slug}.parquet
 
-The data API serves only about the 10,000 most recent trades of a market. Those cover
-the fight itself; for the busiest markets, early pre-fight trading is missing.
+Files written before November 2026 came from the first version of the data API, which
+served only about the 10,000 most recent trades of a market. Those cover the fight itself;
+for the busiest of those markets, early pre-fight trading is missing.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ def trades_frame(slug: str, raw: Iterable[Json]) -> pl.DataFrame:
         {
             "slug": slug,
             "ts": datetime.fromtimestamp(int(t["timestamp"]), UTC),
-            "outcome_index": int(t["outcomeIndex"]),
+            "outcome_index": int(t["outcome_index"]),
             "taker_bought": t["side"] == "BUY",
             "price_e4": round(float(t["price"]) * PRICE_SCALE),
             "size_e2": int(

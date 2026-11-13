@@ -155,25 +155,18 @@ class PolymarketPublic:
     def trades(
         self, condition_id: str, *, page: int = 500, max_trades: int = 100_000
     ) -> Iterator[Json]:
-        """Trade prints of a market from the data API, newest first.
+        """Trade prints of a market from the data API (v2), newest first.
 
-        The API refuses offsets beyond roughly 10,000, so for the busiest markets only the
-        most recent trades can be read. Those cover the fight itself; what is lost is
-        early pre-fight trading.
+        Each fill is served once, on its taker's side. The pages are walked by cursor, so
+        a busy market's whole history can be read, up to `max_trades`.
         """
-        offset = 0
-        while offset < max_trades:
-            try:
-                batch = self._get(
-                    f"{DATA_URL}/trades", {"market": condition_id, "limit": page, "offset": offset}
-                )
-            except httpx.HTTPStatusError as error:
-                if error.response.status_code == 400 and offset > 0:
-                    return  # past the deepest offset the API serves
-                raise
-            if not batch:
+        params: dict[str, str | int] = {"condition": condition_id, "limit": page}
+        served = 0
+        while served < max_trades:
+            body = self._get(f"{DATA_URL}/v2/trades", params)
+            yield from body["data"]
+            served += len(body["data"])
+            cursor = body["pagination"].get("next_cursor")
+            if not cursor:
                 return
-            yield from batch
-            if len(batch) < page:
-                return
-            offset += page
+            params["cursor"] = cursor  # the filter must stay the same on every page

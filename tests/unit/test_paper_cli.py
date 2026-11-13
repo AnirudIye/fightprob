@@ -1,8 +1,12 @@
+import pickle
 import time
+from datetime import date
 from pathlib import Path
 
 import pytest
 
+from fightprob.models.logistic import EvidenceModel
+from fightprob.models.winner import WinnerModels
 from fightprob.paper import cli
 
 
@@ -11,6 +15,20 @@ def test_each_model_has_its_own_folder() -> None:
     assert cli.run_folder(base, "current") == base
     assert cli.run_folder(base, "shorter") == Path("data/paper/2026-10-17-event-1332-shorter")
     assert cli.MODELS["shorter"] == {"max_iter": 100} and cli.MODELS["current"] == {}
+
+
+def test_a_model_kept_by_older_code_is_refused_and_a_current_one_loads(tmp_path: Path) -> None:
+    cache = tmp_path / "models.pkl"
+    old = WinnerModels(None, None, None, None, "a logistic regression")  # type: ignore[arg-type]
+    cache.write_bytes(pickle.dumps(old))
+    with pytest.raises(SystemExit, match="older version"):
+        cli.frozen_models(tmp_path, date(2026, 1, 1), cache)
+    cache.write_bytes(b"not a pickle")
+    with pytest.raises(SystemExit, match="older version"):
+        cli.frozen_models(tmp_path, date(2026, 1, 1), cache)
+    kept = WinnerModels(None, None, None, None, object.__new__(EvidenceModel))  # type: ignore[arg-type]
+    cache.write_bytes(pickle.dumps(kept))
+    assert isinstance(cli.frozen_models(tmp_path, date(2026, 1, 1), cache).logistic, EvidenceModel)
 
 
 def test_traders_at_the_same_moment_share_a_read(monkeypatch: pytest.MonkeyPatch) -> None:

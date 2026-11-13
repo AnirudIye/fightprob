@@ -22,6 +22,7 @@ from fightprob.eval import rounds as rnd
 from fightprob.feed.watch import candidate_ids, card_starts, feed_client, fetch, find_event
 from fightprob.markets.kalshi import KalshiPublic
 from fightprob.markets.tape import load_markets, load_trades, markets_frame, trades_frame
+from fightprob.models.logistic import EvidenceModel
 from fightprob.models.winner import WinnerModels, fit_models
 from fightprob.paper import replay
 from fightprob.paper.live import (
@@ -115,10 +116,20 @@ def frozen_models(
     processed: Path, before: date, cache: Path, hazard_params: dict[str, Any] | None = None
 ) -> WinnerModels:
     """The model fitted on every fight before `before`, kept in `cache` so a restart uses
-    the same one; `hazard_params` changes the finish-risk model's settings alone."""
+    the same one; `hazard_params` changes the finish-risk model's settings alone. A kept model
+    from before the evidence model replaced the logistic regression is refused, by name."""
     if cache.exists():
-        with cache.open("rb") as handle:
-            models: WinnerModels = pickle.load(handle)  # written by this function only
+        stale = SystemExit(
+            f"{cache} was fitted by an older version of the model: "
+            "move it away and run again to refit"
+        )
+        try:
+            with cache.open("rb") as handle:
+                models: WinnerModels = pickle.load(handle)  # written by this function only
+        except (AttributeError, ImportError, pickle.UnpicklingError) as error:
+            raise stale from error
+        if not isinstance(models.logistic, EvidenceModel):
+            raise stale
         return models
     fights = pl.read_parquet(processed / "fights.parquet")
     rounds = pl.read_parquet(processed / "rounds.parquet")

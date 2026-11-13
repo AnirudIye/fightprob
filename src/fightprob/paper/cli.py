@@ -320,6 +320,7 @@ def _live(args: argparse.Namespace) -> int:
             Recording(folder), fights, links, offered, models, sources, out,
             gap=args.gap, cap=args.cap, budget=args.budget, reserve_main=args.reserve_main,
             vision=vision, log=tagged(f"[{name}] " if many else ""),
+            settle_offsets=(10, 20, 45, 60, 90),
         )  # fmt: skip
 
     for name in args.models:

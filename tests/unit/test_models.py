@@ -66,3 +66,22 @@ def test_fetch_verifies_both_hashes_and_writes_only_the_model(
     calls.clear()
     fetch_models(tmp_path, ("tiny",), client, log=lambda _: None)
     assert calls == []  # already present with the pinned hash
+
+
+def test_a_plain_model_file_is_saved_as_it_comes_and_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    digest = hashlib.sha256(b"plain weights").hexdigest()
+    good = ModelFile("plain", "https://example.test/model.onnx", digest, digest, (224, 224))
+    bad = ModelFile("bad", "https://example.test/bad.onnx", "0" * 64, "0" * 64, (224, 224))
+    monkeypatch.setattr(models, "MODELS", {"plain": good, "bad": bad})
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, content=b"plain weights"))
+    )
+    with pytest.raises(ValueError, match="does not match"):
+        fetch_models(tmp_path, ("bad",), client, log=lambda _: None)
+    assert (
+        fetch_models(tmp_path, ("plain",), client, log=lambda _: None)["plain"].read_bytes()
+        == b"plain weights"
+    )
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["plain.onnx"]

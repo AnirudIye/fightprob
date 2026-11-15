@@ -1,4 +1,5 @@
-"""Pinned model weights (ONNX). Only the model file is taken out of each archive."""
+"""Pinned model weights (ONNX). Only the model file is taken out of each archive; a plain
+`.onnx` file is saved as it comes. Every file is checked against its pinned SHA-256."""
 
 from __future__ import annotations
 
@@ -101,7 +102,8 @@ def fetch_models(
             response.raise_for_status()
             if hashlib.sha256(response.content).hexdigest() != model.archive_sha256:
                 raise ValueError(f"{model.url}: archive does not match its pinned sha256")
-            onnx = extract_onnx(response.content)
+            plain = model.url.endswith(".onnx")
+            onnx = response.content if plain else extract_onnx(response.content)
             if hashlib.sha256(onnx).hexdigest() != model.onnx_sha256:
                 raise ValueError(f"{model.url}: model file does not match its pinned sha256")
             target.parent.mkdir(parents=True, exist_ok=True)

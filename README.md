@@ -888,6 +888,7 @@ uv run fightprob eval model            # walk-forward test of the winner model
 uv run fightprob eval ablation         # each set of the model's base models against the stack
 uv run fightprob eval market           # the model against the live Kalshi price
 uv run fightprob eval venues           # the model beside Kalshi and Polymarket
+uv run fightprob eval inround          # the in-round model against the last reading and Kalshi's price
 uv run fightprob eval fight allen duncan   # one fight, round by round
 uv run fightprob eval outlier          # paper trades when one venue is the outlier
 uv run fightprob eval patterns         # where bets on the model paid, tested on later fights

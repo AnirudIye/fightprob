@@ -65,7 +65,8 @@ SPEED_GATE_MINUTES = 20.0
 
 
 def _video_embed(args: argparse.Namespace) -> int:
-    """Frozen image features per fighter and look, for each stored fight whose clock agrees."""
+    """Frozen image features per fighter and look, or with `--scene` of one crop around every
+    stored person, for each stored fight whose clock agrees."""
     import time
     from functools import partial
 
@@ -85,7 +86,7 @@ def _video_embed(args: argparse.Namespace) -> int:
             break
         started = time.monotonic()
         frames = partial(frames_at, args.dir / f"{folder.name}.mp4")
-        written = embed_fight(folder, frames, encode, every=args.every)
+        written = embed_fight(folder, frames, encode, every=args.every, scene=args.scene)
         if written is None:
             continue
         done += 1
@@ -2421,6 +2422,11 @@ def main(argv: list[str] | None = None) -> int:
     embed.add_argument("--models", type=Path, default=DEFAULT_MODELS_DIR)
     embed.add_argument("--limit", type=int, help="embed at most this many fights")
     embed.add_argument("--every", type=int, default=2, help="keep every Nth stored look")
+    embed.add_argument(
+        "--scene",
+        action="store_true",
+        help="one crop around every stored person (no fighter identified); writes scene.npz",
+    )
     embed.set_defaults(func=_video_embed)
 
     bench = video_commands.add_parser("benchmark", help="time the pipeline on one video")

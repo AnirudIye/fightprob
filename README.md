@@ -235,6 +235,38 @@ at 0.77 and 0.69 at the two breaks while both venues fell below 0.15, and Godine
 unanimous decision. One fight proves nothing either way; the tables above are the
 evidence.
 
+### Inside the round
+
+Between round breaks the feed logs each knockdown, takedown, submission attempt and reversal with
+the second it happened. A second model starts from the round-break model's last reading (the
+pre-fight price in round 1) and updates it every 30 s from what each fighter has done so far in
+the round. Its chance for a fighter can only rise with the last reading, with a knockdown lead and
+with how recently that fighter last scored a knockdown. Fitted on fights from January 2019 to April 2023
+and scored once on May 2023 to April 2025, it had to beat holding the last reading over all
+moments and at the first moment after each knockdown, under a gate fixed in advance. It passed
+both:
+
+| Moments, May 2023 to April 2025 | Moments | Fights | In-round model | Holding the last reading | Change (95% interval) |
+|---|---|---|---|---|---|
+| All | 16,572 | 788 | 0.4996 | 0.5066 | -0.0071 (-0.0138 to -0.0004) |
+| First after a knockdown | 146 | 134 | 0.4139 | 0.5785 | -0.1646 (-0.2266 to -0.0977) |
+
+The gain grows through the round, from -0.0010 in its first minute to -0.0150 in its last. Against
+Kalshi at the same moment (the volume-weighted price over the 15 s before it), on fights from May
+2025 to 10 October 2026 with every model fitted before May 2025:
+
+| Moments with a Kalshi trade in the 15 s before | Moments | Fights | In-round model | Holding | Kalshi | Model minus Kalshi |
+|---|---|---|---|---|---|---|
+| All | 11,165 | 608 | 0.5248 | 0.5289 | 0.4647 | +0.0601 (+0.0365 to +0.0844) |
+| First after a knockdown | 143 | 126 | 0.4976 | 0.6067 | 0.5067 | -0.0091 (-0.0693 to +0.0538) |
+
+The first table is a test on fights the model never saw. The second describes fights the model
+knockout already used: the market stays well ahead across all moments, and after a knockdown
+the two are level. Both flatter the model a little. It counts an action from the second the feed logged it,
+though the live feed posts actions some seconds later, and a moment's clock time is the round's
+logged start plus the seconds gone, which runs early when a round is paused. The paper trader
+doesn't use the model. Reproduce the second table with `uv run fightprob eval inround`.
+
 ### Attempts to improve the model
 
 Every variant was compared with the current model on the validation period only (981

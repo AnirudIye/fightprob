@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from fightprob.video.embed import MEAN, crops, embed_fight, encoder, union
+from fightprob.video.embed import DEVIATION, MEAN, crops, embed_fight, encoder, union
 from fightprob.video.identity import Identity
 from fightprob.video.poses import KEYPOINTS, SPOTS, Poses
 
@@ -105,3 +105,41 @@ def test_the_scene_box_is_the_smallest_around_every_stored_person() -> None:
     assert union(np.zeros((3, 4))) is None  # a box with no area is not a person
     box = union(np.array([[10, 20, 30, 40], [5, 25, 15, 60], [np.nan] * 4]))
     assert box is not None and box.tolist() == [5, 20, 30, 60]
+
+
+class _MeanSession(_Session):
+    """Every token of a crop is the crop's mean, so a test can tell what was cropped."""
+
+    def run(self, names: Any, feed: dict[str, NDArray[np.float32]]) -> list[NDArray[np.float32]]:
+        mean = feed["pixel_values"].mean(axis=(1, 2, 3), dtype=np.float32)
+        return [np.broadcast_to(mean[:, None, None], (len(mean), 257, 384))]
+
+
+def _halves(times: NDArray[np.float64]) -> Iterator[NDArray[np.uint8]]:
+    for _ in times:
+        frame = np.zeros((200, 200, 3), np.uint8)
+        frame[:, 100:] = 255  # red's box lies in the dark half, blue's in the bright one
+        yield frame
+
+
+def test_scene_features_take_one_crop_around_everyone_and_need_no_identification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fight(tmp_path, agrees=True)
+    poses = Poses.load(tmp_path / "poses.npz")
+    poses.boxes[2] = np.nan  # nobody is stored at the second look kept
+    poses.save(tmp_path / "poses.npz")
+    monkeypatch.setattr("fightprob.video.embed.identify", lambda _: pytest.fail("identified"))
+    (tmp_path / "embed.npz").write_bytes(b"the per-fighter file does not stand in for this one")
+    written = embed_fight(tmp_path, _halves, encoder(_MeanSession()), every=2, scene=True)
+    assert written == tmp_path / "scene.npz"
+    stored = np.load(written)
+    assert stored["video_s"].tolist() == pytest.approx([0.0, 0.2, 0.4])
+    cls = stored["cls"]
+    assert cls.shape == (3, 384) and cls.dtype == np.float16
+    assert np.isnan(cls[1]).all()
+    # Half dark and half bright, so the crop spans both fighters. One fighter's own crop would
+    # give about -2.0 (all dark) or +2.4 (all bright).
+    both = float(((0.5 - MEAN) / DEVIATION).mean())
+    assert np.abs(cls[[0, 2]].astype(np.float64) - both).max() < 0.05
+    assert embed_fight(tmp_path, _halves, encoder(_MeanSession()), every=2, scene=True) is None

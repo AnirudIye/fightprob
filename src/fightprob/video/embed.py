@@ -1,7 +1,8 @@
 """Frozen image features per fighter and look, from the DINOv2-small encoder.
 
 Each identified fighter's box is cropped from the stored video at a look and passed through the
-encoder, and its class token (384 numbers) is kept. Only numbers leave this module: no pixels
+encoder, and its class token (384 numbers) is kept. A scene crop is one box around every stored
+person instead, which needs no identified fighter. Only numbers leave this module: no pixels
 are stored.
 """
 
@@ -98,23 +99,25 @@ def embed_fight(
     every: int = 2,
     who: Identity | None = None,
     batch: int = 64,
+    scene: bool = False,
 ) -> Path | None:
     """Write `embed.npz` beside a fight's `poses.npz` and return its path.
 
     For every `every`-th stored look: `video_s`, `round`, `elapsed_s`, and `cls` (looks, 2, 384)
-    as float16, index 0 the red corner, NaN where that fighter is not identified. Nothing is
-    written, and None returned, when the fight's clock disagrees with the record or the file is
-    already there.
+    as float16, index 0 the red corner, NaN where that fighter is not identified. With `scene`
+    the file is `scene.npz` and `cls` is (looks, 384): one crop around every stored person, NaN
+    where nobody is stored, and nobody is identified. Nothing is written, and None returned, when
+    the fight's clock disagrees with the record or the file is already there.
     """
-    target = folder / "embed.npz"
+    target = folder / ("scene.npz" if scene else "embed.npz")
     clock = folder / "clock.json"
     notes = json.loads(clock.read_text()) if clock.exists() else {}
     if target.exists() or not notes.get("agrees"):
         return None
     poses = Poses.load(folder / "poses.npz")
-    who = who or identify(poses)
+    who = None if scene else who or identify(poses)
     chosen = np.arange(0, len(poses.video_s), every)
-    cls = np.full((len(chosen), 2, WIDTH), np.nan, np.float32)
+    cls = np.full((len(chosen), 1 if scene else 2, WIDTH), np.nan, np.float32)
     waiting: list[Floats] = []
     slots: list[tuple[int, int]] = []
 
@@ -128,8 +131,15 @@ def embed_fight(
     for row, frame in enumerate(frames(poses.video_s[chosen])):
         seen += 1
         look = chosen[row]
-        for column, person in enumerate((who.red[look], who.blue[look])):
-            box = poses.boxes[look, person] if person >= 0 else None
+        found: list[NDArray[Any] | None] = (
+            [union(poses.boxes[look])]
+            if who is None
+            else [
+                poses.boxes[look, person] if person >= 0 else None
+                for person in (who.red[look], who.blue[look])
+            ]
+        )
+        for column, box in enumerate(found):
             if box is not None and np.isfinite(box).all() and box[2] > box[0] and box[3] > box[1]:
                 waiting.append(crops(frame, box[None]))
                 slots.append((row, column))
@@ -138,13 +148,13 @@ def embed_fight(
     flush()
     if seen != len(chosen):
         raise ValueError(f"{folder.name}: the video gave {seen} of {len(chosen)} looks")
-    partial = folder / "embed.partial.npz"
+    partial = target.with_suffix(".partial.npz")
     np.savez_compressed(
         partial,
         video_s=poses.video_s[chosen],
         round=poses.round[chosen],
         elapsed_s=poses.elapsed_s[chosen],
-        cls=cls.astype(np.float16),
+        cls=(cls[:, 0] if scene else cls).astype(np.float16),
     )
     partial.replace(target)
     return target

@@ -693,6 +693,14 @@ Training on perturbed statistics recovers little of that +0.022: a model whose t
 read each break's newest round with a random live revision scores 0.0029 better on statistics
 as read (-0.0054 to -0.0003, 2,594 development breaks) and 0.0033 worse on final ones, above
 the 0.0030 its gate allowed, so the model still trains on final figures.
+A second version, which perturbs half of the training fights, was judged alone on 14 November
+on 1,012 later round breaks (May 2025 to 10 October 2026). The model was refitted every six
+months, as it would be in real time, and at each break it was given the newest round as read.
+It scored 0.0030 better there (-0.0058 to -0.0001) and 0.0019 worse on final figures, a pass
+by the rule fixed in advance. It has not been adopted. The simulator's chance, which the paper
+trader reads, did not move (-0.0004, -0.0038 to +0.0033). And on the 69 round breaks after
+10 October the same version was 0.0130 worse as read (+0.0003 to +0.0253), and 0.0333 worse on
+the 18 breaks replayed from the trader's own readings (+0.0035 to +0.0655).
 
 ### The model checked against the video
 

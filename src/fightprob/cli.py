@@ -1099,6 +1099,65 @@ def _gap_text(scored: pl.DataFrame, first: str, second: str) -> str:
     )
 
 
+def _eval_inround(args: argparse.Namespace) -> int:
+    """The in-round model against holding the last break's reading, and against Kalshi's
+    price at the same moment, inside the rounds of the market era."""
+    from fightprob.eval.inround import against_market
+    from fightprob.models.inround import InRound, moments, with_base
+    from fightprob.models.winner import STACK_WEIGHTS, apply_stack, fit_models, predict
+
+    fights = pl.read_parquet(args.processed / "fights.parquet")
+    rounds = pl.read_parquet(args.processed / "rounds.parquet")
+    judges = pl.read_parquet(args.processed / "judge_rounds.parquet")
+    round_times = pl.read_parquet(args.processed / "round_times.parquet")
+    grid = moments(fights, pl.read_parquet(args.processed / "actions.parquet"), round_times)
+    day = pl.col("event_date")
+
+    # Fitted on moments whose round-break readings come from yearly refits on earlier fights.
+    stack_start = args.fit_from.replace(year=args.fit_from.year - 1)
+    before = fights.filter(day < args.split)
+    _, bases, _ = walk_forward(before, rounds, judges, stack_start, args.fit_from, refit_months=12)
+    fit = with_base(
+        grid.filter(day.is_between(args.fit_from, args.split, closed="left")), bases, fights
+    )
+    model = InRound.fit(fit)
+
+    era = fights.filter(day.is_between(args.split, args.last))
+    readings = predict(fit_models(fights, rounds, judges, args.split), era, rounds)
+    breaks = apply_stack(readings, np.array(STACK_WEIGHTS))
+    links = pl.read_parquet(args.processed / "kalshi_fights.parquet")
+    linked = era.join(links.select("fight_id"), on="fight_id", how="semi").select("fight_id")
+    rows = with_base(grid.join(linked, on="fight_id", how="semi"), breaks, fights)
+    prints = kalshi_prints(links, load_trades(args.kalshi, WINNER_SERIES))
+    timed = against_market(rows, model.predict(rows), round_times, prints)
+    priced = timed.filter(pl.col("p_kalshi").is_not_null())
+    print(
+        f"in-round model fitted on {fit.height} moments of {fit['fight_id'].n_unique()} fights "
+        f"({args.fit_from!s} to {args.split!s}); scored on {timed.height} moments of "
+        f"{timed['fight_id'].n_unique()} fights with a Kalshi market ({args.split!s} to "
+        f"{args.last!s}), {priced.height} with a trade in the 15 s before the moment"
+    )
+    for label, part in (
+        ("all priced moments", priced),
+        ("first moment after a knockdown", priced.filter("after_kd")),
+    ):
+        if part.is_empty():
+            print(f"{label}: none")
+            continue
+        losses = part.select(
+            model=surprise("p_model").mean(),
+            hold=surprise("p_hold").mean(),
+            kalshi=surprise("p_kalshi").mean(),
+        ).row(0, named=True)
+        mean, low, high = bootstrap_gap(part, "p_model", "p_kalshi", surprise)
+        print(
+            f"{label}: {part.height} moments of {part['fight_id'].n_unique()} fights; log-loss "
+            f"model {losses['model']:.4f}, hold {losses['hold']:.4f}, Kalshi "
+            f"{losses['kalshi']:.4f}; model minus Kalshi {mean:+.4f} ({low:+.4f} to {high:+.4f})"
+        )
+    return 0
+
+
 def _eval_venues(args: argparse.Namespace) -> int:
     """The model beside the Kalshi and Polymarket prices at round breaks of the hold-out."""
     _, holdout, _, holdout_start, _ = _score_holdout(
@@ -2170,6 +2229,26 @@ def main(argv: list[str] | None = None) -> int:
         help="also fit a combination of price and model before this date and score it after",
     )
     market_eval.set_defaults(func=_eval_market)
+
+    inround_eval = eval_commands.add_parser(
+        "inround", help="the in-round model against the last break's reading and Kalshi's price"
+    )
+    inround_eval.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED_DIR)
+    inround_eval.add_argument("--kalshi", type=Path, default=DEFAULT_KALSHI_DIR)
+    inround_eval.add_argument(
+        "--fit-from", type=date.fromisoformat, default=date(2019, 1, 1),
+        help="first day of the moments the in-round model is fitted on",
+    )  # fmt: skip
+    inround_eval.add_argument(
+        "--split", type=date.fromisoformat, default=date(2025, 5, 1),
+        help="models are fitted on fights before this day and score the days from it",
+    )  # fmt: skip
+    inround_eval.add_argument(
+        "--last", type=date.fromisoformat, default=date(2026, 10, 10),
+        help="last day scored (default: the last card the model knockout used, so that the "
+        "cards after it stay a forward test)",
+    )  # fmt: skip
+    inround_eval.set_defaults(func=_eval_inround)
 
     def venue_arguments(command: argparse.ArgumentParser) -> None:
         command.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED_DIR)

@@ -943,7 +943,7 @@ uv run fightprob eval rounds           # the model against Kalshi's round-of-fin
 uv run fightprob eval method           # the model against Kalshi's method-of-victory market
 uv run fightprob corpus list           # list full-fight uploads (ids and titles only)
 uv run fightprob corpus build          # match uploads to fights, write corpus/manifest.csv
-uv run fightprob video fetch-models    # pinned pose and person-detector weights
+uv run fightprob video fetch-models    # pinned pose, person-detector and image-encoder weights
 uv run fightprob video benchmark FILE  # how long one fight takes to process
 uv run fightprob video timeline FILE   # rounds from the fight clock; seconds in each position
 uv run fightprob video batch           # the clock and poses of every video in data/video
@@ -953,6 +953,7 @@ uv run fightprob video positions --test-part new  # the committed rule once on u
 uv run fightprob video identity        # which fighter is which, by shorts and by glove tape
 uv run fightprob video second          # second pass: camera motion, tangled fighters told apart
 uv run fightprob video moves           # forward movement and who is on top, against the record
+uv run fightprob video embed           # frozen image features of each fighter at every second look
 ```
 
 ## Data

@@ -18,6 +18,13 @@ its log-loss is 0.5324 against the previous model's 0.5537, a change of -0.0213 
 October to 7 November, 69 round breaks of 38 fights), it scores 0.5157 against 0.5695: -0.0538
 (-0.0983 to -0.0167).
 
+Since 13 November a second model works inside the round: every 30 s it updates the last
+round-break reading from the knockdowns, takedowns, submission attempts and reversals the feed
+logs. On May 2023 to April 2025 it passed a gate fixed in advance, with log-loss 0.0071 below
+holding the last reading (0.0004 to 0.0138) and 0.165 below it at the first moment after a
+knockdown. Kalshi stays 0.060 ahead of it across the priced moments of May 2025 to October 2026
+and is level with it after a knockdown. The paper trader doesn't use it.
+
 The tables below were frozen on 23 October 2026 on data to 10 October 2026; the data now runs
 to 7 November 2026. In short:
 

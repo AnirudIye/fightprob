@@ -59,6 +59,11 @@ to 7 November 2026. In short:
   On 14 November frozen image features of each fighter (DINOv2-small, 75 stored fights) also
   showed nothing at the round level: correlation with the same gap -0.187 (-0.381 to +0.041) on
   114 round breaks.
+  Two retests followed that afternoon, each with a new gate. Perturbed training passed on 1,012
+  later round breaks by the width of its interval (-0.0030 as read, -0.0058 to -0.0001) and lost
+  on the four newest cards, so it is not adopted. A knockdown probe on the same encoder passed
+  once it read one crop around everyone in the cage: 23 of 34 knockdowns at 24 false alarms an
+  hour of video.
 
 What is built: data, market backfill and the stats-only winner model, measured against the
 live Kalshi and Polymarket prices. The video work's first step ran on 30 fights: the fight clock is read off the broadcast (the official

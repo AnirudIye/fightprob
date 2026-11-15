@@ -877,6 +877,27 @@ reach the opponent raises the gain to about 9 a round on the development fights 
 the no-go, so optimistic); the 45 unseen fights are still untouched for strikes and are the
 test of that. The impact head (step 4) depended on the spotter and was not started.
 
+**Frozen image features: nothing at the round level, knockdowns found with a wider crop.** A frozen
+image encoder (DINOv2-small, run through onnxruntime) turned each identified fighter's crop into
+384 numbers at every second stored look: 268,204 looks of 75 fights in about an hour on this
+laptop. Two uses had gates fixed in advance. The difference between the two fighters' mean
+features over a round did not predict the gap between Kalshi's price and the model's for fights
+left out (correlation -0.187, -0.381 to +0.041, on 114 round breaks of 54 fights), and an
+attention probe over the round's looks did no better (-0.019, -0.254 to +0.196). A probe for
+knockdowns needed 25 of them to score and got 6. Its windows need both fighters identified in
+most of their looks, which fails around a knockdown, when the detector tends to find tangled
+fighters as one person: 37 of the 44 knockdowns logged in these fights had no usable window,
+and one fell outside the video. Of the 6 it found 1 at 24 false alarms an hour of video.
+A second probe, with its gate fixed before it ran, dropped the need for identification: one
+crop around every person the detector stored at a look (usually both fighters and the referee),
+through the same encoder. It could score 34 knockdowns in 14.5 hours of video and found 23 of
+them at 24 false alarms an hour (0.68, where the gate asked for 0.60), on fights left out of
+its fitting. Random scores find 2, and the same probe on the crop's box alone (its size,
+position and head count, with no encoder) finds 8. Twenty-three of 34 is one reading with a
+wide margin (about 0.51 to 0.81), and the feed already logs knockdowns within seconds, so the
+result says the encoder sees what happens in the cage; it adds nothing to the model yet.
+`uv run fightprob video embed` writes the features.
+
 ## Setup
 
 ```bash

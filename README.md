@@ -954,6 +954,7 @@ uv run fightprob video identity        # which fighter is which, by shorts and b
 uv run fightprob video second          # second pass: camera motion, tangled fighters told apart
 uv run fightprob video moves           # forward movement and who is on top, against the record
 uv run fightprob video embed           # frozen image features of each fighter at every second look
+uv run fightprob video embed --scene   # the same for one crop around everyone stored at a look
 ```
 
 ## Data

@@ -56,6 +56,9 @@ to 7 November 2026. In short:
   five signals from the stored poses (guard, hand speed, forward movement, stance and lean),
   which did not predict the gap between Kalshi's price and the model's for fights left out
   (correlation +0.117, -0.104 to +0.294, on 107 round breaks of 50 fights).
+  On 14 November frozen image features of each fighter (DINOv2-small, 75 stored fights) also
+  showed nothing at the round level: correlation with the same gap -0.187 (-0.381 to +0.041) on
+  114 round breaks.
 
 What is built: data, market backfill and the stats-only winner model, measured against the
 live Kalshi and Polymarket prices. The video work's first step ran on 30 fights: the fight clock is read off the broadcast (the official

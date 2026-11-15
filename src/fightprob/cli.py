@@ -64,6 +64,37 @@ DEFAULT_MODELS_DIR = Path("data/models")
 SPEED_GATE_MINUTES = 20.0
 
 
+def _video_embed(args: argparse.Namespace) -> int:
+    """Frozen image features per fighter and look, for each stored fight whose clock agrees."""
+    import time
+    from functools import partial
+
+    import onnxruntime as ort
+
+    from fightprob.video.embed import embed_fight, encoder, frames_at
+    from fightprob.video.models import MODELS
+
+    weights = MODELS["dinov2_small"].local(args.models)
+    if not weights.exists():
+        print(f"no {weights}: run `fightprob video fetch-models` first")
+        return 1
+    encode = encoder(ort.InferenceSession(str(weights), providers=["CPUExecutionProvider"]))
+    done = 0
+    for folder in _derived_folders(args.derived, []):
+        if args.limit is not None and done >= args.limit:
+            break
+        started = time.monotonic()
+        frames = partial(frames_at, args.dir / f"{folder.name}.mp4")
+        written = embed_fight(folder, frames, encode, every=args.every)
+        if written is None:
+            continue
+        done += 1
+        looks, seconds = len(np.load(written)["video_s"]), time.monotonic() - started
+        print(f"{folder.name}: {looks} looks in {seconds:.0f} s, {looks / seconds:.1f} a second")
+    print(f"{done} fights embedded")
+    return 0
+
+
 def _video_fetch_models(args: argparse.Namespace) -> int:
     from fightprob.video.models import fetch_models
 
@@ -2303,6 +2334,15 @@ def main(argv: list[str] | None = None) -> int:
     fetch_models_cmd = video_commands.add_parser("fetch-models", help="download pinned weights")
     fetch_models_cmd.add_argument("--models", type=Path, default=DEFAULT_MODELS_DIR)
     fetch_models_cmd.set_defaults(func=_video_fetch_models)
+    embed = video_commands.add_parser(
+        "embed", help="frozen image features per fighter and look (DINOv2-small)"
+    )
+    embed.add_argument("--dir", type=Path, default=Path("data/video"))
+    embed.add_argument("--derived", type=Path, default=Path("data/video/derived"))
+    embed.add_argument("--models", type=Path, default=DEFAULT_MODELS_DIR)
+    embed.add_argument("--limit", type=int, help="embed at most this many fights")
+    embed.add_argument("--every", type=int, default=2, help="keep every Nth stored look")
+    embed.set_defaults(func=_video_embed)
 
     bench = video_commands.add_parser("benchmark", help="time the pipeline on one video")
     bench.add_argument("video", type=Path)

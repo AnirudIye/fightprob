@@ -382,9 +382,16 @@ a margin 38 fights cannot tell from zero (-0.0173 against Kalshi, -0.0934 to +0.
 things keep this a first reading: the model read the final official statistics, which the
 live feed revises after each round; the row grows by a card a week and will be read again each
 time; and these cards were hard for everyone, the market included.
-For the change against the model before it, a confidence sequence over these 38 fights, which
-stays valid however often the row is read, runs from -1.83 to +1.74, far too wide to exclude
-zero, so the interval above holds for this one reading only.
+For the change against the model before it, an interval that stays valid however often the row
+is read has to be wider. One that assumes only the values' bounds runs from -1.83 to +1.74 on
+these 38 fights. A narrower one (an asymptotic confidence sequence) was checked on 14 November
+2026 against streams of 500 fights drawn from real differences with their mean removed: it
+wrongly excluded zero in at most 3.2% of them, where a plain 95% interval read after every card
+did in 20% to 34%. Over the 240 fights since 1 April 2026 that chose nothing (the sealed window
+and these four cards) it gives -0.0223 (-0.0510 to +0.0065), with zero inside at each of 28
+weekly looks. So the gain over the previous model holds for a single reading of those fights
+(-0.0417 to -0.0038) and not yet for repeated ones. If later fights resemble these, half of the
+redrawn streams get there by about 330 fights.
 
 ### Paper trades when one venue is the outlier
 

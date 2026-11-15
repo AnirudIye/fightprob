@@ -48,6 +48,16 @@ def crops(frame: NDArray[np.uint8], boxes: NDArray[Any], size: int = 224) -> Flo
     return out
 
 
+def union(boxes: NDArray[Any]) -> NDArray[np.float64] | None:
+    """The smallest box around every stored person at a look, or None when there is none."""
+    seen = boxes[
+        np.isfinite(boxes).all(axis=1) & (boxes[:, 2] > boxes[:, 0]) & (boxes[:, 3] > boxes[:, 1])
+    ]
+    if not len(seen):
+        return None
+    return np.concatenate([seen[:, :2].min(axis=0), seen[:, 2:].max(axis=0)]).astype(np.float64)
+
+
 def encoder(session: Any) -> Encode:
     """The class token (token 0 of the last hidden state) of each crop in a batch, from an
     onnxruntime session of the encoder."""

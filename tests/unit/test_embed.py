@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from fightprob.video.embed import MEAN, crops, embed_fight, encoder
+from fightprob.video.embed import MEAN, crops, embed_fight, encoder, union
 from fightprob.video.identity import Identity
 from fightprob.video.poses import KEYPOINTS, SPOTS, Poses
 
@@ -98,3 +98,10 @@ def test_a_fight_whose_clock_disagrees_or_that_is_done_is_skipped(tmp_path: Path
     (tmp_path / "embed.npz").write_bytes(b"done before")
     assert embed_fight(tmp_path, _frames, encoder(_Session())) is None
     assert (tmp_path / "embed.npz").read_bytes() == b"done before"
+
+
+def test_the_scene_box_is_the_smallest_around_every_stored_person() -> None:
+    assert union(np.full((3, 4), np.nan)) is None
+    assert union(np.zeros((3, 4))) is None  # a box with no area is not a person
+    box = union(np.array([[10, 20, 30, 40], [5, 25, 15, 60], [np.nan] * 4]))
+    assert box is not None and box.tolist() == [5, 20, 30, 60]

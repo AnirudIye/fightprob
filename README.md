@@ -992,7 +992,8 @@ Every dependency is checked before and after it is installed:
   (installed set matches the lock, every file matches its wheel's RECORD hash, no
   unexpected startup files, pattern scan of Python sources).
 - Data files and model weights are pinned to a SHA-256, and only the model file is
-  taken out of each downloaded archive.
+  taken out of each downloaded archive. The image encoder is a plain model file from Hugging
+  Face, pinned to a commit and to the SHA-256 its publisher lists.
 
 ```bash
 uv run --no-project python tools/audit_env.py --venv .venv

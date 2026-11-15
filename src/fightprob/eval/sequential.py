@@ -37,3 +37,28 @@ def confidence_sequence(
     lower = np.maximum.accumulate(np.clip(centre - margin, 0, 1))
     upper = np.minimum.accumulate(np.clip(centre + margin, 0, 1))
     return low + lower * (high - low), low + upper * (high - low)
+
+
+def asymptotic_sequence(
+    values: NDArray[Any], alpha: float = 0.05, tuned_for: int = 500, first: int = 20
+) -> tuple[Array, Array]:
+    """Lower and upper bounds after each value that hold at every look at once, approximately.
+
+    The asymptotic confidence sequence of Waudby-Smith, Arbour, Sinha, Kennedy and Ramdas
+    (2024): Robbins' normal-mixture boundary around the running mean, scaled by the running
+    standard deviation. It is exact for Gaussian values of known spread and an approximation
+    otherwise, as a bootstrap interval is for one look, so check it on values like the ones it
+    will read. It needs no bounds, which is why it is far narrower than `confidence_sequence`.
+    `tuned_for` is the number of values at which it is narrowest; there is no interval before
+    `first` values.
+    """
+    x = np.asarray(values, dtype=np.float64)
+    t = np.arange(1, x.size + 1)
+    mean = np.cumsum(x) / t
+    spread = np.sqrt(np.maximum(np.cumsum(x**2) / t - mean**2, 0) * t / np.maximum(t - 1, 1))
+    rate = (-2 * np.log(alpha) + np.log(1 - 2 * np.log(alpha))) / tuned_for
+    margin = spread * np.sqrt(
+        2 * (t * rate + 1) / (t**2 * rate) * np.log(np.sqrt(t * rate + 1) / alpha)
+    )
+    margin[: first - 1] = np.inf
+    return mean - margin, mean + margin

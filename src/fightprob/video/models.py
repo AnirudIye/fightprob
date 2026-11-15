@@ -16,6 +16,11 @@ from fightprob.data.sources import sha256_of
 
 _OPENMMLAB = "https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk"
 _RTMO = "https://download.openmmlab.com/mmpose/v1/projects/rtmo/onnx_sdk"
+# The ONNX export of Meta's DINOv2-small (Apache-2.0) by onnx-community, at a pinned commit.
+_DINOV2 = (
+    "https://huggingface.co/onnx-community/dinov2-small/resolve/"
+    "8b1f705a3a7f6f062f6bdd21986c1583d3ef105d"
+)
 
 
 @dataclass(frozen=True)
@@ -63,6 +68,14 @@ MODELS: dict[str, ModelFile] = {
             "6b9d3be1323cc030444f731bbe593ea61f59b9481e23da2f8b60cb4b72136e16",
             "750d872151ff4652f02c738efc3a547e112ce9b688fe920bc17f948e8c3afdac",
             (640, 640),
+        ),
+        # A frozen image encoder: its class token describes a cropped fighter in 384 numbers.
+        ModelFile(
+            "dinov2_small",
+            f"{_DINOV2}/onnx/model.onnx",
+            "f22797eabf810a75e41de68d378541ebea372122b25c4ce3ef25ff618250c20a",
+            "f22797eabf810a75e41de68d378541ebea372122b25c4ce3ef25ff618250c20a",
+            (224, 224),
         ),
     )
 }

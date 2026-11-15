@@ -85,3 +85,9 @@ def test_a_plain_model_file_is_saved_as_it_comes_and_checked(
         == b"plain weights"
     )
     assert sorted(p.name for p in tmp_path.iterdir()) == ["plain.onnx"]
+
+
+def test_the_encoder_is_pinned_as_a_plain_file() -> None:
+    encoder = models.MODELS["dinov2_small"]
+    assert encoder.url.endswith(".onnx") and "/resolve/" in encoder.url
+    assert encoder.archive_sha256 == encoder.onnx_sha256 and encoder.input_size == (224, 224)

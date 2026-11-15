@@ -896,7 +896,11 @@ its fitting. Random scores find 2, and the same probe on the crop's box alone (i
 position and head count, with no encoder) finds 8. Twenty-three of 34 is one reading with a
 wide margin (about 0.51 to 0.81), and the feed already logs knockdowns within seconds, so the
 result says the encoder sees what happens in the cage; it adds nothing to the model yet.
-`uv run fightprob video embed` writes the features.
+The probe's high scores away from logged knockdowns don't warn of a finish either: added to a
+model of a finish in the next minute, under a gate fixed in advance, they moved its log-loss by
++0.0007 (-0.0001 to +0.0017) over 1,587 moments of 73 fights with 37 finishes.
+`uv run fightprob video embed` writes the per-fighter features, and with `--scene` the wider
+crop's.
 
 ## Setup
 

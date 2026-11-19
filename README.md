@@ -756,6 +756,12 @@ calls time and the video runs on, the timekeeper holds the clock for a second or
 inside a round, and during one stoppage a second timer counted up in the clock's place.
 A round is now every run of readings until the clock goes back up, cut into the
 stretches in which the clock kept step with the video.
+Uploads from before April 2022 draw the clock elsewhere: right of the logo in the centre bar
+(2016 to March 2022), in a bar at the bottom left (2014), or larger in Fox Sports' box at the
+bottom left (2014 to 2016). The reader tries the current place first and takes an older one
+only where the current one shows no clock, so every video it read before reads the same. On 30
+older uploads it now finds the clock on 29; 12 still disagree with the record, 11 of them because
+broadcasts before 2020 take the bar off about 9 s before each horn and the rule allows 2.
 
 **Where the fight is taking place.** A person detector and a pose model run on ten
 frames a second. Two fighters standing apart are found as two people; tied up, they are

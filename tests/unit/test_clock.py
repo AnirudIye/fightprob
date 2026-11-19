@@ -129,6 +129,15 @@ def test_an_older_broadcast_is_found_where_it_draws_its_clock(base: Region, scal
     assert find_bar(frames, (UFC_BAR,)) is None  # today's bar alone does not hold this clock
 
 
+def test_todays_bar_is_taken_when_an_older_one_is_seen_too() -> None:
+    frames = [_broadcast(remaining, 600) for remaining in (187, 186, 95, 12)]
+    for frame in frames:  # the same clock again where the 2014 bar drew it
+        frame[600:653, 250:350] = frame[600:653, 590:690]
+    assert find_bar(frames, (OLDER_BARS[1],)) is not None
+    region = find_bar(frames)
+    assert region is not None and (region.left, region.right) == (UFC_BAR.left, UFC_BAR.right)
+
+
 def test_digits_are_learned_from_the_countdown_alone() -> None:
     samples = _samples(_countdown(100.0, 300, 255))
     templates = learn_digits(samples)

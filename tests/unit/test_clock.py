@@ -7,6 +7,7 @@ import pytest
 from numpy.typing import NDArray
 
 from fightprob.video.clock import (
+    OLDER_BARS,
     ROUND_SECONDS,
     UFC_BAR,
     Region,
@@ -47,10 +48,11 @@ def _clock(remaining: int, *, clutter: bool = False, drop: int | None = None) ->
     return crop
 
 
-def _broadcast(remaining: int, top: int) -> Frame:
-    """A 720p frame with the clock drawn `top` pixels down, in the bar's column."""
+def _broadcast(remaining: int, top: int, left: int = 590, scale: float = 1.0) -> Frame:
+    """A 720p frame with the clock drawn `top` pixels down, in today's column or from `left`."""
     frame = np.zeros((720, 1280, 3), np.uint8)
-    frame[top : top + 53, 590:690] = _clock(remaining)
+    drawn = cv2.resize(_clock(remaining), None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
+    frame[top : top + drawn.shape[0], left : left + drawn.shape[1]] = drawn
     return frame
 
 
@@ -113,6 +115,18 @@ def test_the_bar_is_found_at_the_height_it_is_drawn() -> None:
     # Two looks at a clock are too few to say where it is, and no clock is nowhere.
     assert find_bar(frames[:2]) is None
     assert find_bar([np.zeros((720, 1280, 3), np.uint8)] * 5) is None
+
+
+@pytest.mark.parametrize(("base", "scale"), list(zip(OLDER_BARS, (1.0, 1.0, 1.55), strict=True)))
+def test_an_older_broadcast_is_found_where_it_draws_its_clock(base: Region, scale: float) -> None:
+    left = round(base.left * 1280) + 10
+    frames = [_broadcast(remaining, 600, left, scale) for remaining in (187, 186, 95, 12)]
+    region = find_bar(frames)
+    assert region is not None
+    assert (region.left, region.right) == (base.left, base.right)
+    assert region.bottom - region.top == pytest.approx(base.bottom - base.top)
+    assert all(split_clock(region.crop(frame)) is not None for frame in frames)
+    assert find_bar(frames, (UFC_BAR,)) is None  # today's bar alone does not hold this clock
 
 
 def test_digits_are_learned_from_the_countdown_alone() -> None:

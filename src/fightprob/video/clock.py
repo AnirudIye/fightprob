@@ -54,6 +54,14 @@ class Region:
 # Where the clock sits in the UFC broadcast bar of 2025: bottom centre, with a margin.
 # This is its height on the first upload measured; `find_bar` finds it on the others.
 UFC_BAR = Region(left=0.461, top=0.854, right=0.539, bottom=0.928)
+# Where older broadcasts drew it, measured on uploads of fights from 2014 to 2022: right of
+# the logo in the centre bar (2016 to March 2022), in a bar at the bottom left (2014), and
+# in the Fox Sports box at the bottom left, whose digits are larger (2014 to 2016).
+OLDER_BARS = (
+    Region(left=0.493, top=0.854, right=0.571, bottom=0.928),
+    Region(left=0.185, top=0.854, right=0.285, bottom=0.928),
+    Region(left=0.032, top=0.780, right=0.172, bottom=0.895),
+)
 
 
 def _normalise(mask: Image) -> Glyph:
@@ -111,37 +119,41 @@ def split_clock(crop: Image) -> tuple[Glyph, Glyph, Glyph] | None:
 
 def find_bar(
     frames: Iterable[Image],
-    base: Region = UFC_BAR,
+    bases: Sequence[Region] = (UFC_BAR, *OLDER_BARS),
     *,
     lowest: float = 0.70,
     highest: float = 0.93,
     step: float = 0.01,
     min_looks: int = 3,
 ) -> Region | None:
-    """Where the clock sits in these frames: `base` moved up or down, or None if nowhere.
+    """Where the clock sits in these frames: one of `bases` moved up or down, or None if nowhere.
 
     Uploads of the same broadcast draw the bar at different heights. A clock is found
     wherever the rectangle holds the whole of the digits, which is a range of heights,
     so the middle of the range that finds one most often is returned: there the digits
-    sit in the middle of the rectangle.
+    sit in the middle of the rectangle. The first of `bases` seen often enough is taken,
+    so a later one never changes how a broadcast the earlier ones read is read.
     """
-    tall = base.bottom - base.top
-    tops = np.arange(lowest, min(highest, 1.0 - tall) + step / 2, step)
-    found = np.zeros(len(tops), int)
+    heights = [base.bottom - base.top for base in bases]
+    tops = [np.arange(lowest, min(highest, 1.0 - tall) + step / 2, step) for tall in heights]
+    counts = [np.zeros(len(places), int) for places in tops]
     for frame in frames:
-        for index, top in enumerate(tops):
-            region = Region(base.left, float(top), base.right, float(top) + tall)
-            found[index] += split_clock(region.crop(frame)) is not None
-    best = int(found.max())
-    if best < min_looks:
-        return None
-    first = last = int(np.argmax(found))
-    while first > 0 and 2 * found[first - 1] >= best:
-        first -= 1
-    while last < len(tops) - 1 and 2 * found[last + 1] >= best:
-        last += 1
-    top = float(tops[first] + tops[last]) / 2
-    return Region(base.left, top, base.right, top + tall)
+        for base, tall, places, found in zip(bases, heights, tops, counts, strict=True):
+            for index, top in enumerate(places):
+                region = Region(base.left, float(top), base.right, float(top) + tall)
+                found[index] += split_clock(region.crop(frame)) is not None
+    for base, tall, places, found in zip(bases, heights, tops, counts, strict=True):
+        best = int(found.max())
+        if best < min_looks:
+            continue
+        first = last = int(np.argmax(found))
+        while first > 0 and 2 * found[first - 1] >= best:
+            first -= 1
+        while last < len(places) - 1 and 2 * found[last + 1] >= best:
+            last += 1
+        top = float(places[first] + places[last]) / 2
+        return Region(base.left, top, base.right, top + tall)
+    return None
 
 
 def _correlation(first: Glyph, second: Glyph) -> float:

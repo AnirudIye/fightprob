@@ -905,6 +905,10 @@ result says the encoder sees what happens in the cage; it adds nothing to the mo
 The probe's high scores away from logged knockdowns don't warn of a finish either: added to a
 model of a finish in the next minute, under a gate fixed in advance, they moved its log-loss by
 +0.0007 (-0.0001 to +0.0017) over 1,587 moments of 73 fights with 37 finishes.
+Under a second gate fixed in advance, the frozen probe then ran on 30 fights from August 2020 to
+April 2023 that it had never seen, drawn with older graphics: it found 18 of 29 knockdowns at 24
+false alarms an hour (0.62, about 0.44 to 0.77), a pass by one knockdown, and the threshold
+stored with it finds 0.59 at 20 false alarms an hour.
 `uv run fightprob video embed` writes the per-fighter features, and with `--scene` the wider
 crop's.
 

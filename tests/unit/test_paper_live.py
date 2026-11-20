@@ -1,4 +1,5 @@
 import json
+import math
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -524,3 +525,125 @@ def test_the_settle_log_changes_no_checkpoint_and_no_buy(
     for name in (live.CHECKPOINTS, live.ORDERS):
         logged = (tmp_path / "with" / "out" / name).read_text()
         assert logged and logged == (tmp_path / "without" / "out" / name).read_text()
+
+
+class _Fixed:
+    """An in-round model giving red the same chance at every moment; it keeps what it was shown."""
+
+    def __init__(self, p: float) -> None:
+        self.p = p
+        self.shown: list[pl.DataFrame] = []
+
+    def predict(self, rows: pl.DataFrame) -> Any:
+        self.shown.append(rows)
+        return [self.p] * rows.height
+
+
+def _knockdown_trader(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    inround: Any,
+    *,
+    number: int = 1,
+    ended: bool = False,
+) -> live.Trader:
+    """A trader on one fight in which red (id 1) knocks blue down 60 s into round `number`,
+    after a takedown by blue; every entry is seen 11 s after its timestamp."""
+    trader = _trader(tmp_path, [_page(number - 1)], monkeypatch, rounds=max(number - 1, 1))
+    start = BELL + timedelta(minutes=1) if number > 1 else BELL - timedelta(minutes=5)
+    entries = [
+        ("round_start", start, "5:00", None),
+        ("takedown", start + timedelta(seconds=30), "4:30", 2),
+        ("knockdown", start + timedelta(seconds=60), "4:00", 1),
+    ]
+    if ended:
+        entries.append(("round_end", start + timedelta(seconds=62), "3:58", None))
+    with (tmp_path / "rec" / "changes.jsonl").open("a") as handle:
+        for index, (kind, moment, left, fighter) in enumerate(entries, 100):
+            action = {"ActionId": index, "Type": kind, "RoundNumber": number, "RoundTime": left,
+                      "Timestamp": moment.isoformat(), "FighterId": fighter}  # fmt: skip
+            row = {"seen_ts": (moment + timedelta(seconds=11)).isoformat(), "change": "added",
+                   "fight_id": 13300, "key": str(index), "action": action}  # fmt: skip
+            handle.write(json.dumps(row) + "\n")
+    asks = {"A": "0.50", "B": "0.40"}  # yes asks: red at 0.50, blue at 0.40
+
+    def book(ticker: str) -> dict[str, Any]:
+        price = asks.get(ticker, "0.50")
+        return {"orderbook_fp": {"no_dollars": [[f"{1 - float(price):.2f}", "1000"]]}}
+
+    trader.sources = live.Sources(trader.sources.fight, book, trader.sources.trades)
+    trader.inround = inround
+    return trader
+
+
+def test_a_knockdown_buys_the_side_the_in_round_model_puts_a_margin_above_the_ask(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(live.Trader, "_prior", lambda self, fight_id, first_bell: 0.55)
+    model = _Fixed(0.75)
+    trader = _knockdown_trader(tmp_path, monkeypatch, model)
+    knockdown = BELL - timedelta(minutes=4)
+    trader.step(knockdown + timedelta(seconds=10))
+    assert not (tmp_path / "out" / live.KNOCKDOWNS).exists()  # not seen yet
+    trader.step(knockdown + timedelta(seconds=11))
+    (shown,) = model.shown
+    row = shown.row(0, named=True)
+    assert (row["kd_a"], row["kd_b"], row["td_a"], row["td_b"]) == (1, 0, 0, 1)
+    assert (row["since_kd_a"], row["since_kd_b"]) == (11.0, 300.0)
+    assert (row["round"], row["elapsed_s"], row["scheduled_rounds"]) == (1, 71.0, 3)
+    assert row["z_before"] == pytest.approx(math.log(0.55 / 0.45))  # the pre-fight price
+    orders = live.read_lines(tmp_path / "out" / live.ORDERS)
+    bought = {order["ticker"]: order for order in orders if order["rule"] == "knockdown"}
+    assert bought["A"]["contracts"] > 0 and bought["A"]["limit"] == pytest.approx(0.65)
+    assert bought["B"]["contracts"] == 0  # blue at 0.25 is not above its ask of 0.40
+    assert bought["A"]["paid"] == pytest.approx(500.0, abs=0.5)  # the cap, as for every rule
+    (looked,) = live.read_lines(tmp_path / "out" / live.KNOCKDOWNS)
+    assert looked["status"] == "traded" and looked["model"] == pytest.approx(0.75)
+    trader.step(knockdown + timedelta(seconds=40))
+    assert len(live.read_lines(tmp_path / "out" / live.KNOCKDOWNS)) == 1  # once per knockdown
+    again = _trader(tmp_path, [], monkeypatch)  # a restart does not act on it again
+    assert again.knocked == {("13300", "102")}
+
+
+def test_a_knockdown_later_in_the_fight_starts_from_the_last_break(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(live.Trader, "_prior", lambda self, fight_id, first_bell: 0.55)
+    monkeypatch.setattr(live, "stacked", lambda models, fight, rounds: 0.7)
+    model = _Fixed(0.5)
+    trader = _knockdown_trader(tmp_path, monkeypatch, model, number=2)
+    trader.step(BELL + timedelta(minutes=2, seconds=11))
+    (shown,) = model.shown
+    assert shown["z_before"][0] == pytest.approx(math.log(0.7 / 0.3))
+    assert shown["round"][0] == 2
+
+
+def test_a_knockdown_seen_after_its_round_ended_is_not_acted_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(live.Trader, "_prior", lambda self, fight_id, first_bell: 0.55)
+    model = _Fixed(0.75)
+    trader = _knockdown_trader(tmp_path, monkeypatch, model, ended=True)
+    trader.step(BELL - timedelta(minutes=4) + timedelta(seconds=13))  # the end is seen too
+    (looked,) = live.read_lines(tmp_path / "out" / live.KNOCKDOWNS)
+    assert looked["status"] == "round over" and model.shown == []
+    assert not [
+        o for o in live.read_lines(tmp_path / "out" / live.ORDERS) if o["rule"] == "knockdown"
+    ]
+
+
+def test_without_the_in_round_model_a_knockdown_changes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(live.Trader, "_prior", lambda self, fight_id, first_bell: 0.55)
+    trader = _knockdown_trader(tmp_path, monkeypatch, None)
+    for seconds in range(0, 120):
+        trader.step(BELL - timedelta(minutes=4) + timedelta(seconds=seconds))
+    assert not (tmp_path / "out" / live.KNOCKDOWNS).exists()
+    assert not (tmp_path / "out" / live.ORDERS).exists()
+
+
+def test_a_knockdown_order_settles_on_the_winner_market() -> None:
+    contract = {"fight_id": "f1", "rule": "knockdown", "ticker": "A", "side": "yes",
+                "fighter": "b", "k": None}  # fmt: skip
+    assert live.model_for(contract, {"win_a": 0.7, "win_b": 0.3}) == pytest.approx(0.3)

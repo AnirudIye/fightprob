@@ -18,6 +18,11 @@ each buying where the model is at least `GAP` above the price:
 - "lasts": No on "ends before round k" (`KXUFCROUNDS`, k at least two rounds ahead), at the
   chance that it does not.
 
+With an in-round model (`models.inround.InRound`), a fourth rule acts on each knockdown the log
+shows, once, as soon as it is seen: "knockdown" buys a fighter's winner contract (`KXUFCFIGHT`)
+where the in-round model, moved from the last round-break reading by the round so far, is at
+least `GAP` above the ask. It is off unless the model is given.
+
 A buy takes the displayed asks cheapest first, up to the model's probability less `GAP`, and
 spends at most `CAP` dollars on a contract at one round break, paying Kalshi's taker fee. With a
 budget, everything bought on the card, fees included, stays within it: a buy is cut to what is
@@ -35,6 +40,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import polars as pl
 
 from fightprob.data.names import pair_key
@@ -46,7 +52,8 @@ from fightprob.markets.books import Level, kalshi_buy_ladder
 from fightprob.markets.fees import TAKER_RATE_E4, quadratic_fee_e4
 from fightprob.markets.prior import link_kalshi, prefight_prices
 from fightprob.markets.units import COUNT_SCALE, PRICE_SCALE
-from fightprob.models.winner import WinnerModels, predict
+from fightprob.models.inround import COUNTED, NO_KNOCKDOWN, ROUND_S
+from fightprob.models.winner import STACK_WEIGHTS, WinnerModels, apply_stack, predict
 from fightprob.paper.vision import check as vision_check
 from fightprob.paper.vision import feed_seconds
 
@@ -71,6 +78,7 @@ TOO_LATE = timedelta(seconds=90)
 CHECKPOINTS = "checkpoints.jsonl"
 ORDERS = "orders.jsonl"
 READS = "reads.jsonl"
+KNOCKDOWNS = "knockdowns.jsonl"
 
 # The feed's name for each statistic the model reads; strike locations are significant ones.
 FEED_STATS = {
@@ -292,6 +300,48 @@ def chances(models: WinnerModels, fight: pl.DataFrame, rounds: pl.DataFrame) -> 
     return mv.leg_chances(predicted).join(risks, on=["fight_id", "after_round"])
 
 
+def stacked(models: WinnerModels, fight: pl.DataFrame, rounds: pl.DataFrame) -> float | None:
+    """The round-break model's stacked chance that red wins after the last of `rounds`: the
+    reading the in-round model starts from, as `eval inround` takes it."""
+    scored = predict(models, fight, rounds)
+    if scored.height == 0:
+        return None
+    return float(apply_stack(scored, np.array(STACK_WEIGHTS)).sort("after_round")["p_stack"][-1])
+
+
+def knockdown_moment(
+    fight: Json, actions: list[Json], knockdown: Json, now: datetime
+) -> Json | None:
+    """The in-round model's inputs when `knockdown` is acted on at `now`, counted from the
+    entries seen as `models.inround.moments` counts them: each fighter's knockdowns, takedowns,
+    submission attempts and reversals in the round, and the seconds since each one's last
+    knockdown in it. Seconds gone are the knockdown's clock time plus the seconds since its
+    timestamp. None when the knockdown has no clock time."""
+    number = knockdown.get("RoundNumber")
+    left, stamp = _seconds(knockdown.get("RoundTime")), _when(knockdown.get("Timestamp"))
+    if left is None or stamp is None:
+        return None
+    gone = min(float(ROUND_S), ROUND_S - left + (now - stamp).total_seconds())
+    sides = {fight["a_id"]: "a", fight["b_id"]: "b"}
+    row: Json = {"fight_id": fight["fight_id"], "round": number, "elapsed_s": gone,
+                 "scheduled_rounds": fight["scheduled_rounds"]}  # fmt: skip
+    row |= {f"{short}_{side}": 0 for short in COUNTED.values() for side in "ab"}
+    last: dict[str, int | None] = {"a": None, "b": None}
+    for action in actions:
+        side, short = sides.get(action.get("FighterId")), COUNTED.get(action.get("Type", ""))
+        seconds = _seconds(action.get("RoundTime"))
+        if action.get("RoundNumber") != number or side is None or short is None:
+            continue
+        if seconds is None or ROUND_S - seconds > gone:
+            continue  # shortcut: an entry without a clock time is left out of the counts
+        row[f"{short}_{side}"] += 1
+        if short == "kd":
+            last[side] = max(last[side] or 0, ROUND_S - seconds)
+    for side, when in last.items():
+        row[f"since_kd_{side}"] = NO_KNOCKDOWN if when is None else gone - when
+    return row
+
+
 def ladders(book: Json) -> dict[str, list[Level]]:
     """The prices at which yes and no can be bought in one market, cheapest first: yes
     against the resting no bids, no against the resting yes bids."""
@@ -330,6 +380,8 @@ def model_for(contract: Json, chance: Json) -> float | None:
     """The model's probability that the contract's bought side pays."""
     if contract["rule"] == "decision":
         value = chance[f"decision_{contract['fighter']}"]
+    elif contract["rule"] == "knockdown":
+        value = chance[f"win_{contract['fighter']}"]
     elif contract["rule"] == "distance":
         value = chance["p_distance"]
     else:
@@ -454,7 +506,8 @@ class Recording:
             or (a.get("Type") == "round_end" and (_seconds(a.get("RoundTime")) or 0) > EARLY_S)
             for a in actions
         )
-        state = {"bells": bells, "first_bell": min(starts) if starts else None, "over": over}
+        state = {"bells": bells, "first_bell": min(starts) if starts else None, "over": over,
+                 "actions": actions}  # fmt: skip
         self._cache[live_fight_id] = state
         return state
 
@@ -494,6 +547,9 @@ class Trader:
     # Seconds after each bell at which the fight's page is read again and logged (`READS`), to
     # see when UFC's figures settle. These reads never feed a decision.
     settle_offsets: tuple[int, ...] = ()
+    # The in-round model (`models.inround.InRound`); when set, knockdowns are acted on too.
+    inround: Any = None
+    knocked: set[tuple[str, str]] = field(default_factory=set)
     settled: dict[tuple[str, int], set[int]] = field(default_factory=dict)
     priors: dict[str, float | None] = field(default_factory=dict)
     done: dict[tuple[str, int], str] = field(default_factory=dict)
@@ -525,6 +581,8 @@ class Trader:
             self.done[(row["fight_id"], row["after_round"])] = row["status"]
             if row.get("prior") is not None:
                 self.priors[row["fight_id"]] = row["prior"]
+        for row in read_lines(self.out / KNOCKDOWNS):  # a restart acts on no knockdown twice
+            self.knocked.add((row["fight_id"], row["key"]))
         for row in read_lines(self.out / READS):  # a restart reads no offset twice
             self.settled.setdefault((row["fight_id"], row["after_round"]), set()).add(
                 row["offset_s"]
@@ -616,7 +674,94 @@ class Trader:
                     waiting = True
                 else:
                     self.done[key] = status
+            if self.inround is not None:
+                self._knockdowns(fight, state, now)
         return self.recording.final(now) and not waiting
+
+    def _spend(self, fight_id: str, orders: list[Json]) -> None:
+        cost = sum(order["paid"] + order["fee"] for order in orders)
+        self.spent += cost
+        self.spent_by_fight[fight_id] = self.spent_by_fight.get(fight_id, 0.0) + cost
+
+    def _knockdowns(self, fight: Json, state: Json, now: datetime) -> None:
+        """Act once on every knockdown of the fight seen so far."""
+        for action in state["actions"]:
+            key = (fight["fight_id"], str(action.get("ActionId")))
+            if action.get("Type") != "knockdown" or key in self.knocked:
+                continue
+            self.knocked.add(key)
+            try:
+                row = self._knockdown(fight, state, action, now)
+            except Exception as error:  # one bad knockdown must not stop the card
+                self.log(f"{fight['fighter_a']} vs {fight['fighter_b']} knockdown: {error!r}")
+                row = {"status": "error", "error": repr(error)}
+            base = {"fight_id": key[0], "key": key[1], "round": action.get("RoundNumber"),
+                    "stamp_ts": action.get("Timestamp"), "acted_ts": now,
+                    "fighter_a": fight["fighter_a"], "fighter_b": fight["fighter_b"]}  # fmt: skip
+            self._write(KNOCKDOWNS, [{**base, **row}])
+
+    def _knockdown(self, fight: Json, state: Json, action: Json, now: datetime) -> Json:
+        """The in-round model's chance at a knockdown, and the winner contracts it buys."""
+        number, stamp = int(action.get("RoundNumber") or 0), _when(action.get("Timestamp"))
+        link = self.links.filter(pl.col("fight_id") == fight["fight_id"])
+        prior = self.priors.get(fight["fight_id"])
+        ended = any(
+            a.get("Type") == "round_end" and a.get("RoundNumber") == number
+            for a in state["actions"]
+        )
+        moment = knockdown_moment(fight, state["actions"], action, now)
+        if stamp is None or now - stamp > TOO_LATE:
+            return {"status": "too late"}
+        if ended or state["over"]:
+            return {"status": "round over"}
+        if link.height == 0:
+            return {"status": "no winner market"}
+        if prior is None:
+            return {"status": "no pre-fight price"}
+        if moment is None:
+            return {"status": "no clock time"}
+        before = prior
+        if number > 1:
+            page = self.sources.fight(fight["live_fight_id"]) or {}
+            if finished(page):
+                return {"status": "fight over"}
+            rounds = round_rows(page, fight["fight_id"], fight["a_id"])
+            rounds = rounds.filter(pl.col("round") < number)
+            if not all(has_round(rounds, r) for r in range(1, number)):
+                return {"status": "statistics missing"}
+            frame = fight_frame(
+                fight["fight_id"], fight["event_date"], fight["scheduled_rounds"], prior,
+                fight["weight_class"],
+            )  # fmt: skip
+            reading = stacked(self.models, frame, rounds)
+            if reading is None:
+                return {"status": "no model output"}
+            before = reading
+        q = min(max(before, 1e-4), 1 - 1e-4)  # as `models.inround.with_base` takes log-odds
+        moment["z_before"] = float(np.log(q / (1 - q)))
+        chance = float(self.inround.predict(pl.DataFrame([moment]))[0])
+        offered = [
+            {"fight_id": fight["fight_id"], "rule": "knockdown", "side": "yes", "fighter": side,
+             "ticker": link[f"ticker_{side}"][0], "k": None}
+            for side in "ab"
+        ]  # fmt: skip
+        books = {contract["ticker"]: self.sources.book(contract["ticker"]) for contract in offered}
+        orders = decide(
+            {"win_a": chance, "win_b": 1 - chance}, number - 1, offered, books,
+            gap=self.gap, cap=self.cap, budget=self.allowance(fight["fight_id"]),
+        )  # fmt: skip
+        self._spend(fight["fight_id"], orders)
+        self._write(ORDERS, [{**order, "acted_ts": now, "knockdown": str(action.get("ActionId"))}
+                             for order in orders])  # fmt: skip
+        self.log(
+            f"{fight['fighter_a']} vs {fight['fighter_b']} R{number} knockdown "
+            f"(+{(now - stamp).total_seconds():.0f} s): red wins {chance:.2f}; "
+            + ", ".join(
+                f"{o['fighter']} ask {o['best_ask']} bought {o['contracts']:.0f}" for o in orders
+            )
+        )
+        return {"status": "traded", "model": chance, "inputs": moment,
+                "bought": sum(order["contracts"] > 0 for order in orders)}  # fmt: skip
 
     def _settle(self, fight: Json, number: int, bell: datetime, over: bool, now: datetime) -> None:
         """Log a fight's statistics again at each settle offset after a bell."""
@@ -708,11 +853,7 @@ class Trader:
         orders = decide(
             row, number, offered, books, gap=self.gap, cap=self.cap, budget=left, blocked=blocked
         )
-        cost = sum(order["paid"] + order["fee"] for order in orders)
-        self.spent += cost
-        self.spent_by_fight[fight["fight_id"]] = (
-            self.spent_by_fight.get(fight["fight_id"], 0.0) + cost
-        )
+        self._spend(fight["fight_id"], orders)
         stamped = [{**order, "acted_ts": now, "bell_ts": bell} for order in orders]
         self._write(ORDERS, stamped)
         statistics = rounds.to_dicts()  # every round as read: UFC revises them afterwards

@@ -51,6 +51,7 @@ from fightprob.markets.kalshi import KalshiPublic
 from fightprob.markets.polymarket import PolymarketPublic
 from fightprob.markets.tape import backfill_series, load_markets, load_trades, reconcile_volume
 from fightprob.markets.units import COUNT_SCALE
+from fightprob.models.inround import FIT_FROM as INROUND_FIT_FROM
 from fightprob.models.winner import BASE_COLUMNS, refit_starts, walk_forward
 from fightprob.paper.cli import add_commands as add_paper_commands
 
@@ -1104,7 +1105,7 @@ def _eval_inround(args: argparse.Namespace) -> int:
     """The in-round model against holding the last break's reading, and against Kalshi's
     price at the same moment, inside the rounds of the market era."""
     from fightprob.eval.inround import against_market
-    from fightprob.models.inround import InRound, moments, with_base
+    from fightprob.models.inround import fitted, moments, with_base
     from fightprob.models.winner import STACK_WEIGHTS, apply_stack, fit_models, predict
 
     fights = pl.read_parquet(args.processed / "fights.parquet")
@@ -1115,13 +1116,7 @@ def _eval_inround(args: argparse.Namespace) -> int:
     day = pl.col("event_date")
 
     # Fitted on moments whose round-break readings come from yearly refits on earlier fights.
-    stack_start = args.fit_from.replace(year=args.fit_from.year - 1)
-    before = fights.filter(day < args.split)
-    _, bases, _ = walk_forward(before, rounds, judges, stack_start, args.fit_from, refit_months=12)
-    fit = with_base(
-        grid.filter(day.is_between(args.fit_from, args.split, closed="left")), bases, fights
-    )
-    model = InRound.fit(fit)
+    model, fit = fitted(fights, rounds, judges, grid, args.fit_from, args.split)
 
     era = fights.filter(day.is_between(args.split, args.last))
     readings = predict(fit_models(fights, rounds, judges, args.split), era, rounds)
@@ -2237,7 +2232,7 @@ def main(argv: list[str] | None = None) -> int:
     inround_eval.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED_DIR)
     inround_eval.add_argument("--kalshi", type=Path, default=DEFAULT_KALSHI_DIR)
     inround_eval.add_argument(
-        "--fit-from", type=date.fromisoformat, default=date(2019, 1, 1),
+        "--fit-from", type=date.fromisoformat, default=INROUND_FIT_FROM,
         help="first day of the moments the in-round model is fitted on",
     )  # fmt: skip
     inround_eval.add_argument(

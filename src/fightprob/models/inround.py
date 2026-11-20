@@ -10,12 +10,14 @@ it with what has happened since.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 
 import numpy as np
 import polars as pl
 from numpy.typing import NDArray
 
 from fightprob.models.antisym import AntisymmetricBinary
+from fightprob.models.winner import walk_forward
 
 Array = NDArray[np.float64]
 
@@ -26,6 +28,7 @@ COUNTED = {"knockdown": "kd", "takedown": "td", "submission_attempt": "sub", "re
 # The in-round model: P(A) may only rise with the base, the knockdown lead and its recency.
 RISING = (0, 1, 2)
 IN_ROUND_PARAMS = {"max_iter": 200, "max_depth": 3, "min_samples_leaf": 200}
+FIT_FROM = date(2019, 1, 1)  # the first day of the moments the in-round model is fitted on
 
 
 def moments(
@@ -227,3 +230,21 @@ class InRound:
 
     def predict(self, rows: pl.DataFrame) -> Array:
         return self.model.predict(*features(rows))
+
+
+def fitted(
+    fights: pl.DataFrame,
+    rounds: pl.DataFrame,
+    judges: pl.DataFrame,
+    grid: pl.DataFrame,
+    fit_from: date,
+    before: date,
+) -> tuple[InRound, pl.DataFrame]:
+    """The in-round model fitted on the moments of `grid` from `fit_from` to `before`, each with
+    the round-break reading of a yearly refit on earlier fights; and those moments."""
+    day = pl.col("event_date")
+    stack_start = fit_from.replace(year=fit_from.year - 1)
+    earlier = fights.filter(day < before)
+    _, bases, _ = walk_forward(earlier, rounds, judges, stack_start, fit_from, refit_months=12)
+    rows = with_base(grid.filter(day.is_between(fit_from, before, closed="left")), bases, fights)
+    return InRound.fit(rows), rows

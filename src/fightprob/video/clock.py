@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -36,19 +36,22 @@ MIN_MATCH = 0.75
 
 @dataclass(frozen=True)
 class Region:
-    """A rectangle as fractions of the frame's width and height."""
+    """A rectangle as fractions of the frame's width and height. With `dark_digits` the clock is
+    drawn dark on a light panel, and `crop` hands it over white on dark, as the reader wants it."""
 
     left: float
     top: float
     right: float
     bottom: float
+    dark_digits: bool = False
 
     def crop(self, frame: Image) -> Image:
         height, width = frame.shape[:2]
-        return frame[
+        pixels = frame[
             round(self.top * height) : round(self.bottom * height),
             round(self.left * width) : round(self.right * width),
         ]
+        return 255 - pixels if self.dark_digits else pixels
 
 
 # Where the clock sits in the UFC broadcast bar of 2025: bottom centre, with a margin.
@@ -62,6 +65,9 @@ OLDER_BARS = (
     Region(left=0.185, top=0.854, right=0.285, bottom=0.928),
     Region(left=0.032, top=0.780, right=0.172, bottom=0.895),
 )
+# Where the broadcast of UFC 334 (14 June 2026) draws it: left of centre at the very bottom,
+# beside the round, dark on a light panel.
+BAR_2026 = Region(left=0.426, top=0.854, right=0.512, bottom=0.928, dark_digits=True)
 
 
 def _normalise(mask: Image) -> Glyph:
@@ -119,7 +125,7 @@ def split_clock(crop: Image) -> tuple[Glyph, Glyph, Glyph] | None:
 
 def find_bar(
     frames: Iterable[Image],
-    bases: Sequence[Region] = (UFC_BAR, *OLDER_BARS),
+    bases: Sequence[Region] = (UFC_BAR, *OLDER_BARS, BAR_2026),
     *,
     lowest: float = 0.70,
     highest: float = 0.93,
@@ -140,7 +146,7 @@ def find_bar(
     for frame in frames:
         for base, tall, places, found in zip(bases, heights, tops, counts, strict=True):
             for index, top in enumerate(places):
-                region = Region(base.left, float(top), base.right, float(top) + tall)
+                region = replace(base, top=float(top), bottom=float(top) + tall)
                 found[index] += split_clock(region.crop(frame)) is not None
     for base, tall, places, found in zip(bases, heights, tops, counts, strict=True):
         best = int(found.max())
@@ -152,7 +158,7 @@ def find_bar(
         while last < len(places) - 1 and 2 * found[last + 1] >= best:
             last += 1
         top = float(places[first] + places[last]) / 2
-        return Region(base.left, top, base.right, top + tall)
+        return replace(base, top=top, bottom=top + tall)
     return None
 
 

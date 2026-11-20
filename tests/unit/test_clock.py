@@ -7,6 +7,7 @@ import pytest
 from numpy.typing import NDArray
 
 from fightprob.video.clock import (
+    BAR_2026,
     OLDER_BARS,
     ROUND_SECONDS,
     UFC_BAR,
@@ -127,6 +128,21 @@ def test_an_older_broadcast_is_found_where_it_draws_its_clock(base: Region, scal
     assert region.bottom - region.top == pytest.approx(base.bottom - base.top)
     assert all(split_clock(region.crop(frame)) is not None for frame in frames)
     assert find_bar(frames, (UFC_BAR,)) is None  # today's bar alone does not hold this clock
+
+
+def test_the_2026_bar_is_read_dark_on_light() -> None:
+    left = round(BAR_2026.left * 1280) + 10
+    frames = []
+    for remaining in (187, 186, 95, 12):
+        frame = _broadcast(remaining, 630, left)
+        panel = frame[630:683, left : left + 100]
+        frame[630:683, left : left + 100] = 255 - panel  # dark digits on a light panel
+        frames.append(frame)
+    assert find_bar(frames, (UFC_BAR, *OLDER_BARS)) is None  # the earlier places want white digits
+    region = find_bar(frames)
+    assert region is not None and region.dark_digits
+    assert (region.left, region.right) == (BAR_2026.left, BAR_2026.right)
+    assert all(split_clock(region.crop(frame)) is not None for frame in frames)
 
 
 def test_todays_bar_is_taken_when_an_older_one_is_seen_too() -> None:

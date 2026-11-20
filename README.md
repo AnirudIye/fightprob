@@ -911,6 +911,10 @@ Under a second gate fixed in advance, the frozen probe then ran on 30 fights fro
 April 2023 that it had never seen, drawn with older graphics: it found 18 of 29 knockdowns at 24
 false alarms an hour (0.62, about 0.44 to 0.77), a pass by one knockdown, and the threshold
 stored with it finds 0.59 at 20 false alarms an hour.
+Two later readings without a gate added the 13 older fights that reading left out, whose clock
+disagrees with the record, and 5 fights from 2025 and 2026: over all 48 fights the probe never
+saw, the threshold stored with it finds 29 of 50 knockdowns (0.58, about 0.44 to 0.71) at 15 false
+alarms an hour.
 `uv run fightprob video embed` writes the per-fighter features, and with `--scene` the wider
 crop's.
 

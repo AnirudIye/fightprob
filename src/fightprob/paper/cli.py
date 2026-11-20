@@ -22,6 +22,7 @@ from fightprob.eval import rounds as rnd
 from fightprob.feed.watch import candidate_ids, card_starts, feed_client, fetch, find_event
 from fightprob.markets.kalshi import KalshiPublic
 from fightprob.markets.tape import load_markets, load_trades, markets_frame, trades_frame
+from fightprob.models.inround import FIT_FROM, InRound, fitted, moments
 from fightprob.models.logistic import EvidenceModel
 from fightprob.models.winner import WinnerModels, fit_models
 from fightprob.paper import replay
@@ -29,6 +30,7 @@ from fightprob.paper.live import (
     CAP,
     CHECKPOINTS,
     GAP,
+    KNOCKDOWNS,
     ORDERS,
     Recording,
     Sources,
@@ -54,7 +56,7 @@ DEFAULT_DERIVED = Path("data/video/derived")
 DEFAULT_MANIFEST = Path("corpus/manifest.csv")
 WINNER_SERIES = "KXUFCFIGHT"
 PROP_SERIES = (mv.SERIES, dist.SERIES, rnd.SERIES)
-RUN_FILES = (CHECKPOINTS, ORDERS, "settled.csv")
+RUN_FILES = (CHECKPOINTS, ORDERS, KNOCKDOWNS, "settled.csv")
 
 # The live run's sizes: $1,000 for the whole card, at most $50 a buy, so that about twenty
 # buys (the past cards averaged nineteen) fit in it.
@@ -139,6 +141,25 @@ def frozen_models(
     with cache.open("wb") as handle:
         pickle.dump(models, handle)
     return models
+
+
+def frozen_inround(processed: Path, before: date, cache: Path) -> InRound:
+    """The in-round model fitted on the moments before `before` as `eval inround` fits it, kept in
+    `cache` so a restart uses the same one."""
+    if cache.exists():
+        with cache.open("rb") as handle:
+            kept: InRound = pickle.load(handle)  # written by this function only
+        return kept
+    tables = {name: pl.read_parquet(processed / f"{name}.parquet") for name in
+              ("fights", "rounds", "judge_rounds", "actions", "round_times")}  # fmt: skip
+    grid = moments(tables["fights"], tables["actions"], tables["round_times"])
+    model, _ = fitted(
+        tables["fights"], tables["rounds"], tables["judge_rounds"], grid, FIT_FROM, before
+    )
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    with cache.open("wb") as handle:
+        pickle.dump(model, handle)
+    return model
 
 
 def _show_contracts(fights: pl.DataFrame, links: pl.DataFrame, offered: pl.DataFrame) -> None:
@@ -359,6 +380,8 @@ def _rehearse(args: argparse.Namespace) -> int:
     out = run_folder(args.out / f"rehearsal-event-{args.event}", args.model)
     if args.vision or args.vision_looks:
         out = out.with_name(f"{out.name}-vision")
+    if args.knockdowns:
+        out = out.with_name(f"{out.name}-knockdown")
     for name in RUN_FILES:  # a rehearsal starts afresh; the model is kept
         (out / name).unlink(missing_ok=True)
     first, last = replay.write_recording(event, out / "recording", delay)
@@ -393,7 +416,10 @@ def _rehearse(args: argparse.Namespace) -> int:
     clock = replay.Clock(first - timedelta(minutes=1))
     sources = Sources(
         replay.fight_pages(event, args.raw / "ufc_live" / "fights", clock),
-        replay.tape_books(prop_trades, clock),
+        # The knockdown rule buys winner contracts, so their tape stands in for their books too.
+        replay.tape_books(
+            pl.concat([prop_trades, winner_trades]) if args.knockdowns else prop_trades, clock
+        ),
         replay.tape_trades(winner_trades),
     )
     vision = (
@@ -403,10 +429,15 @@ def _rehearse(args: argparse.Namespace) -> int:
         if args.vision
         else None
     )
+    inround = (
+        frozen_inround(args.processed, fit_cutoff(event_date), out / "inround.pkl")
+        if args.knockdowns
+        else None
+    )
     trader = Trader(
         Recording(out / "recording"), fights, links, offered, models, sources, out,
         gap=args.gap, cap=args.cap, budget=args.budget, reserve_main=args.reserve_main,
-        vision=vision, log=print if args.verbose else lambda _: None,
+        vision=vision, log=print if args.verbose else lambda _: None, inround=inround,
     )  # fmt: skip
     while clock.now <= last + timedelta(minutes=10) and not trader.step(clock.now):
         clock.now += timedelta(seconds=1)
@@ -452,7 +483,10 @@ def _same_model(models: WinnerModels, fights: pl.DataFrame, args: argparse.Names
 
 
 def _local_results(kalshi_dir: Path) -> pl.DataFrame:
-    parts = [load_markets(kalshi_dir, s).select("ticker", "result") for s in PROP_SERIES]
+    parts = [
+        load_markets(kalshi_dir, s).select("ticker", "result")
+        for s in (WINNER_SERIES, *PROP_SERIES)
+    ]
     return pl.concat(parts).filter(pl.col("result").is_in(["yes", "no"]))
 
 
@@ -598,6 +632,12 @@ def add_commands(groups: Any) -> None:
         "--vision-looks", type=Path, help="a log of looks, read as `paper live` reads it"
     )
     rehearse.add_argument("--marks", type=Path, help="stream marks for --vision-looks")
+    rehearse.add_argument(
+        "--knockdowns",
+        action="store_true",
+        help="also buy a fighter's winner contract after each knockdown where the in-round model "
+        "is the gap above the ask (`models.inround`)",
+    )
     rehearse.add_argument("--derived", type=Path, default=DEFAULT_DERIVED)
     rehearse.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     rehearse.set_defaults(func=_rehearse)

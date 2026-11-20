@@ -32,24 +32,24 @@ class RawFile:
         return root / self.source / Path(self.path).name
 
 
-_UFCSTATS = ("ufcstats", "Greco1899/scrape_ufc_stats", "c742842f29466758fedc3906dbad28d6d320a8da")
+_UFCSTATS = ("ufcstats", "Greco1899/scrape_ufc_stats", "e87487e35b0c8526f4fcf56997de7f8f96472d06")
 _DATALAB = ("datalab", "komaksym/UFC-DataLab", "3268146c05211de9deab8b9b4c0bb4a954815f0b")
 _ODDS = ("odds", "shortlikeafox/ultimate_ufc_dataset", "31d2941509506c9f20e02a5f1de9c253c5289f9c")
 
 RAW_FILES: tuple[RawFile, ...] = (
     # Round-by-round statistics scraped from ufcstats.com, refreshed daily upstream.
     RawFile(*_UFCSTATS, "ufc_fight_stats.csv",
-            "f5b316d5e745bd89da921b2c9711ec9209c2fa39dcbcd80bcb063b62d9175bcb", "GPL-3.0"),
+            "71881460f3db7ce9ab7a968c25cb2c104964905171180fbe2370d93c10a33e1f", "GPL-3.0"),
     RawFile(*_UFCSTATS, "ufc_fight_results.csv",
-            "b99d94a82984f07ec34d9f04423fd7edd67ea28c365621a144e05aec64f3a840", "GPL-3.0"),
+            "eb492be1036b3029d21e08269e155f18da7e6af0c0b6e904dbcefb06cf3d14a2", "GPL-3.0"),
     RawFile(*_UFCSTATS, "ufc_fight_details.csv",
-            "9e825e7413b56ccff2889e7b9ca0bea3d90bb48480459c0d9d45825d4b737776", "GPL-3.0"),
+            "d63d6b9a576e5fcd28661d6586e0b428ecf8e613b8fc8d64901ca5da410007f2", "GPL-3.0"),
     RawFile(*_UFCSTATS, "ufc_event_details.csv",
-            "07355c6e414bb5932a7a0f97e4088388ff7391876b7a9ab792433c83f5285841", "GPL-3.0"),
+            "f4d99fec0b5d750cafd9be1892b15d45cacb2ffa37129fbda457b82b5637508b", "GPL-3.0"),
     RawFile(*_UFCSTATS, "ufc_fighter_tott.csv",
-            "3296e67941f984cd5484488226e5a5d94de3249c63fe289fbc66d98546311ea1", "GPL-3.0"),
+            "d8d0a75556a86a18b236916fc67bb581385f7c72361ac3e83ade6a121c362fdc", "GPL-3.0"),
     RawFile(*_UFCSTATS, "ufc_fighter_details.csv",
-            "a1f6e4326217fab9734ac42f1958cd07b0b2b98f3caa5da08497ec7648eb6f70", "GPL-3.0"),
+            "5b3c8e9fe1adffc6a136ef90fb0f7b0cb342b1bda0badbb4406ddd22aa0472b0", "GPL-3.0"),
     # Official judges' scorecards, read from scorecard images by OCR.
     RawFile(*_DATALAB, "data/merged_stats_n_scorecards/merged_stats_n_scorecards.csv",
             "ce16d7e6e06d5d96208182826327b617dc3675aced242fd8e9f2fd5779ede99c", "MIT"),

@@ -762,6 +762,8 @@ bottom left (2014 to 2016). The reader tries the current place first and takes a
 only where the current one shows no clock, so every video it read before reads the same. On 30
 older uploads it now finds the clock on 29; 12 still disagree with the record, 11 of them because
 broadcasts before 2020 take the bar off about 9 s before each horn and the rule allows 2.
+The broadcasts of 14 June 2026 draw it dark on a light panel, left of centre at the very bottom;
+the reader tries that place last and inverts its crop.
 
 **Where the fight is taking place.** A person detector and a pose model run on ten
 frames a second. Two fighters standing apart are found as two people; tied up, they are

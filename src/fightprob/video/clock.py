@@ -339,6 +339,12 @@ def _stretches(
     )
 
 
+# A clip shown before the fight (a teaser) can run the clock for a while and stop: a round that is
+# not the last, stops more than this many seconds short of the horn, and is followed by a round
+# read from its bell is such a clip.
+SHORT_OF_HORN_S = 60
+
+
 def find_rounds(
     readings: Iterable[tuple[float, int]],
     *,
@@ -352,7 +358,8 @@ def find_rounds(
     began are found first, which sets misreads aside. Within a round the clock only
     falls: when the referee stops it and the video runs on, it resumes where it
     stopped. So a round is every such group until the clock goes back up, and it is
-    cut into the stretches through which the clock kept step with the video.
+    cut into the stretches through which the clock kept step with the video. A clip that
+    stopped well short of the horn before a fresh start is not a round (`SHORT_OF_HORN_S`).
     """
     rows = sorted(readings)
     times = np.array([video_s for video_s, _ in rows], float)
@@ -383,7 +390,14 @@ def find_rounds(
                 stretches=stretches,
             )
         )
-    return spans
+    clips = {
+        span.number
+        for span, after in zip(spans, spans[1:], strict=False)
+        if span.lowest_remaining > SHORT_OF_HORN_S
+        and min(part.first_s - part.start_s for part in after.stretches) <= FIRST_READING_S
+    }
+    kept = [span for span in spans if span.number not in clips]
+    return [replace(span, number=number) for number, span in enumerate(kept, 1)]
 
 
 def round_lengths(spans: Sequence[RoundSpan]) -> dict[int, float]:

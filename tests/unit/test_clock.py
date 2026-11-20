@@ -323,3 +323,17 @@ def test_the_bar_is_looked_for_when_no_region_is_given(tmp_path: Path) -> None:
     blank = write("blank.avi", [np.zeros((720, 1280, 3), np.uint8)] * 5)
     with pytest.raises(ValueError, match="no fight clock"):
         sample_video(blank)
+
+
+def test_a_clip_before_the_fight_that_stops_the_clock_early_is_not_a_round() -> None:
+    # An upload opens with ten seconds of the fight, 4:19 to 4:10, then shows it from the bell.
+    teaser, fight = _countdown(-40.9, 259, 250), _countdown(107.3, 300, 211)
+    (only,) = find_rounds([*teaser, *fight])
+    assert only.number == 1 and only.lowest_remaining == 211
+    assert only.start_s == pytest.approx(107.3, abs=0.1)
+    # A first round whose bar leaves 20 s before the horn is still a round.
+    spans = find_rounds([*_countdown(10.0, 300, 20), *_countdown(322.0, 300, 120)])
+    assert [span.length_s for span in spans] == [280, 180]
+    # So is one that stops early when the next is first read long after its bell.
+    spans = find_rounds([*_countdown(10.0, 300, 250), *_countdown(322.0, 260, 120)])
+    assert [span.number for span in spans] == [1, 2]

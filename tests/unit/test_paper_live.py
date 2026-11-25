@@ -649,6 +649,89 @@ def test_a_knockdown_order_settles_on_the_winner_market() -> None:
     assert live.model_for(contract, {"win_a": 0.7, "win_b": 0.3}) == pytest.approx(0.3)
 
 
+FIRST_BREAK = BELL - timedelta(minutes=6) + timedelta(seconds=30)  # round 1's, in a 2-round trader
+
+
+def _winner_trader(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    readings: dict[int, float],
+    *,
+    winner_budget: float | None = 1000.0,
+) -> live.Trader:
+    """A trader on one fight whose rounds 1 and 2 ended six minutes apart, with the winner rule
+    on (`winner_budget`): the stacked model gives red `readings[n]` after round n. Red's winner
+    market (A) has yes asks and bids at 0.50, blue's (B) asks at 0.65 and bids at 0.20, 1,000
+    contracts each; the distance contract's asks are at 0.50."""
+    monkeypatch.setattr(live.Trader, "_prior", lambda self, fight_id, first_bell: 0.55)
+    trader = _trader(tmp_path, [_page(1), _page(2)], monkeypatch, rounds=2)
+
+    def model(models: object, fight: object, rounds: pl.DataFrame) -> pl.DataFrame:
+        return pl.DataFrame(
+            {"fight_id": ["13300"], "after_round": [rounds["round"].max()], "p_sim": [0.6],
+             "p_distance": [0.7], "p_decision": [0.5], "decision_a": [0.35],
+             "decision_b": [0.35], "ends_before_3": [0.3]}
+        )  # fmt: skip
+
+    monkeypatch.setattr(live, "chances", model)
+    monkeypatch.setattr(
+        live, "stacked", lambda models, fight, rounds: readings[rounds["round"].max()]
+    )
+    quotes = {"A": ("0.50", "0.50"), "B": ("0.65", "0.20")}  # yes ask, yes bid
+
+    def book(ticker: str) -> dict[str, Any]:
+        ask, bid = quotes.get(ticker, ("0.50", None))
+        found: dict[str, Any] = {"no_dollars": [[f"{1 - float(ask):.2f}", "1000"]]}
+        return {"orderbook_fp": found | ({"yes_dollars": [[bid, "1000"]]} if bid else {})}
+
+    trader.sources = live.Sources(trader.sources.fight, book, trader.sources.trades)
+    trader.winner_budget = winner_budget
+    trader.__post_init__()
+    return trader
+
+
+def _winner_orders(tmp_path: Path) -> list[dict[str, Any]]:
+    return [o for o in live.read_lines(tmp_path / "out" / live.ORDERS) if o["rule"] == "winner"]
+
+
+@pytest.mark.parametrize(
+    ("red", "bought"),
+    [(0.60, {"A"}), (0.59, set()), (0.25, {"B"}), (0.26, set())],
+)
+def test_the_winner_rule_buys_a_fighter_the_model_puts_the_gap_above_the_ask(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, red: float, bought: set[str]
+) -> None:
+    trader = _winner_trader(tmp_path, monkeypatch, {1: red})
+    trader.step(FIRST_BREAK)
+    orders = _winner_orders(tmp_path)
+    assert {o["ticker"] for o in orders} == {"A", "B"} and {o["side"] for o in orders} == {"yes"}
+    assert {o["ticker"] for o in orders if o["contracts"] > 0} == bought  # at the gap, not below
+    assert {o["after_round"] for o in orders} == {1}
+    for order in (o for o in orders if o["contracts"] > 0):
+        assert order["paid"] == pytest.approx(500.0, abs=0.5)  # the cap, as for every rule
+        assert trader.winner_spent == pytest.approx(order["paid"] + order["fee"])
+
+
+@pytest.mark.parametrize(("red", "sold"), [(0.40, 1000.0), (0.41, 0.0)])
+def test_the_winner_rule_sells_what_it_holds_where_the_bid_is_the_gap_above_the_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, red: float, sold: float
+) -> None:
+    trader = _winner_trader(tmp_path, monkeypatch, {1: 0.62, 2: red})
+    trader.step(FIRST_BREAK)  # red at 0.62: buys 1,000 of red's at 0.50
+    (buy,) = [o for o in _winner_orders(tmp_path) if o["contracts"] > 0]
+    assert (buy["ticker"], buy["contracts"]) == ("A", pytest.approx(1000.0))
+    pot = trader.winner_spent
+    trader.step(BELL + timedelta(seconds=30))  # red falls to `red`; its best bid is still 0.50
+    (sell,) = [o for o in _winner_orders(tmp_path) if o["side"] == "no"]
+    assert (sell["ticker"], sell["fighter"], sell["after_round"]) == ("A", "a", 2)
+    assert sell["contracts"] == pytest.approx(sold)  # every contract held, or none
+    assert sell["paid"] == pytest.approx(sold * 0.50)  # a no at 1 - 0.50, which Kalshi nets
+    assert trader.winner_spent == pytest.approx(pot)  # a sell is not charged to the pot
+    again = _winner_trader(tmp_path, monkeypatch, {})  # a restart counts what is still held
+    assert again.held_e2 == {"A": round((1000.0 - sold) * 100)}
+    assert again.winner_spent == pytest.approx(pot) and again.spent == pytest.approx(trader.spent)
+
+
 def test_a_sell_and_its_buy_settle_to_the_difference_in_price_less_fees() -> None:
     from fightprob.paper.settle import ORDER_SCHEMA, settle, summary
 
@@ -666,3 +749,54 @@ def test_a_sell_and_its_buy_settle_to_the_difference_in_price_less_fees() -> Non
     row = summary(settled).filter(pl.col("rule") == "winner").row(0, named=True)
     assert (row["buys"], row["paid"]) == (1, 40.0)  # the sell's no is neither a buy nor money paid
     assert row["fees"] == pytest.approx(1.68 + 1.74)
+
+
+def test_the_winner_rule_spends_its_own_pot_and_never_the_card_s(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trader = _winner_trader(tmp_path, monkeypatch, {1: 0.62}, winner_budget=30.0)
+    trader.budget = 10.0  # the card's pot, which the distance rule's buy spends
+    trader.step(FIRST_BREAK)
+    cost = {
+        o["rule"]: o["paid"] + o["fee"]
+        for o in live.read_lines(tmp_path / "out" / live.ORDERS)
+        if o["contracts"] > 0
+    }
+    assert set(cost) == {"distance", "winner"}
+    assert cost["distance"] <= 10.0 and trader.spent == pytest.approx(cost["distance"])
+    assert 10.0 < cost["winner"] <= 30.0 and trader.winner_spent == pytest.approx(cost["winner"])
+
+
+def test_the_winner_pot_holds_back_the_main_card_s_share(tmp_path: Path) -> None:
+    fights = pl.DataFrame({"fight_id": ["p1", "m1"], "segment": ["Prelims1", "Main"]})
+    both = pl.DataFrame({"fight_id": ["p1", "m1"]})
+    trader = live.Trader(
+        live.Recording(tmp_path / "rec"), fights, both, both, None, None,  # type: ignore[arg-type]
+        tmp_path / "out", budget=1000.0, reserve_main=400.0, winner_budget=500.0,
+        log=lambda _: None,
+    )  # fmt: skip
+    trader.winner_by_fight = {"p1": 290.0}
+    trader.winner_spent = 290.0
+    assert trader.winner_allowance("p1") == pytest.approx(10.0)  # 40% of $500 kept back
+    assert trader.winner_allowance("m1") == pytest.approx(210.0)
+    assert trader.allowance("p1") == pytest.approx(600.0)  # the card's pot is untouched
+
+
+def test_without_the_winner_option_the_trader_is_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    on = _winner_trader(tmp_path / "on", monkeypatch, {1: 0.62, 2: 0.40})
+    on.step(FIRST_BREAK)
+    on.step(BELL + timedelta(seconds=30))
+    off = _winner_trader(tmp_path / "off", monkeypatch, {}, winner_budget=None)  # never read
+    off.step(FIRST_BREAK)
+    off.step(BELL + timedelta(seconds=30))
+    lines = {
+        name: (tmp_path / name / "out" / live.ORDERS).read_text().splitlines()
+        for name in ("on", "off")
+    }
+    assert lines["off"] == [line for line in lines["on"] if '"rule":"winner"' not in line]
+    assert len(lines["on"]) > len(lines["off"]) == 2  # the distance rule's two breaks
+    checkpoints = [(tmp_path / n / "out" / live.CHECKPOINTS).read_text() for n in ("on", "off")]
+    assert checkpoints[0] == checkpoints[1]
+    assert off.winner_spent == 0.0 and off.held_e2 == {}

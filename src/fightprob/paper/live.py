@@ -23,6 +23,14 @@ shows, once, as soon as it is seen: "knockdown" buys a fighter's winner contract
 where the in-round model, moved from the last round-break reading by the round so far, is at
 least `GAP` above the ask. It is off unless the model is given.
 
+With a pot of its own (`Trader.winner_budget`), a fifth rule trades the fight-winner markets
+(`KXUFCFIGHT`) at each round break, on the round-break model's stacked chance (`stacked`):
+"winner" sells the yes contracts it holds of a fighter whose best bid is at least `GAP` above
+the model, then buys a fighter's yes where the model is at least `GAP` above the ask. A sell is
+written as Kalshi nets it: a no bought at 1 - bid, which settles against the yes held. The pot
+holds back the card budget's share for the main card, and sells are not charged to it. It is
+off unless the pot is given.
+
 A buy takes the displayed asks cheapest first, up to the model's probability less `GAP`, and
 spends at most `CAP` dollars on a contract at one round break, paying Kalshi's taker fee. With a
 budget, everything bought on the card, fees included, stays within it: a buy is cut to what is
@@ -383,8 +391,9 @@ def model_for(contract: Json, chance: Json) -> float | None:
     """The model's probability that the contract's bought side pays."""
     if contract["rule"] == "decision":
         value = chance[f"decision_{contract['fighter']}"]
-    elif contract["rule"] == "knockdown":
+    elif contract["rule"] in ("knockdown", "winner"):
         value = chance[f"win_{contract['fighter']}"]
+        value = 1 - value if contract["side"] == "no" else value  # the winner rule's sell
     elif contract["rule"] == "distance":
         value = chance["p_distance"]
     else:
@@ -563,6 +572,8 @@ class Trader:
     settle_offsets: tuple[int, ...] = ()
     # The in-round model (`models.inround.InRound`); when set, knockdowns are acted on too.
     inround: Any = None
+    # The winner rule's own pot for the card, apart from `budget`; when set, the rule is on.
+    winner_budget: float | None = None
     knocked: set[tuple[str, str]] = field(default_factory=set)
     settled: dict[tuple[str, int], set[int]] = field(default_factory=dict)
     priors: dict[str, float | None] = field(default_factory=dict)
@@ -570,10 +581,16 @@ class Trader:
     retry_at: dict[tuple[str, int], datetime] = field(default_factory=dict)
     spent: float = 0.0
     spent_by_fight: dict[str, float] = field(default_factory=dict)
+    winner_spent: float = 0.0
+    winner_by_fight: dict[str, float] = field(default_factory=dict)
+    # The winner rule's yes contracts held, by ticker, in hundredths of a contract.
+    held_e2: dict[str, int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.out.mkdir(parents=True, exist_ok=True)
         self._traded_fights = set(self.offered["fight_id"].to_list())
+        if self.winner_budget is not None:  # a fight with a winner market and no prop is traded
+            self._traded_fights |= set(self.links["fight_id"].to_list())
         segments = self.fights["segment"] if "segment" in self.fights.columns else None
         self._main = (
             set(self.fights.filter(segments == "Main")["fight_id"].to_list())
@@ -584,8 +601,11 @@ class Trader:
             self.log("no fight is listed on the main card: nothing is held back for it")
             self.reserve_main = 0.0
         self.spent_by_fight = {}
+        self.winner_spent, self.winner_by_fight, self.held_e2 = 0.0, {}, {}
         for row in read_lines(self.out / ORDERS):  # a restart keeps count
-            if row.get("contracts", 0) > 0:
+            if row.get("rule") == "winner":
+                self._hold(row)
+            elif row.get("contracts", 0) > 0:
                 cost = row["paid"] + row["fee"]
                 self.spent_by_fight[row["fight_id"]] = (
                     self.spent_by_fight.get(row["fight_id"], 0.0) + cost
@@ -612,6 +632,28 @@ class Trader:
             return None
         main = fight_id in self._main
         return pot_left(self.budget, self.spent, self.reserve_main, self._prelims_spent(), main)
+
+    def winner_allowance(self, fight_id: str) -> float:
+        """What a fight may still spend from the winner rule's pot, which holds back the same
+        share of itself for the main card as the card's budget does."""
+        budget = self.winner_budget or 0.0
+        reserve = budget * self.reserve_main / self.budget if self.budget else 0.0
+        prelims = sum(cost for f, cost in self.winner_by_fight.items() if f not in self._main)
+        return pot_left(budget, self.winner_spent, reserve, prelims, fight_id in self._main)
+
+    def _hold(self, order: Json) -> None:
+        """Count a winner order: a buy adds its contracts to those held and its cost, fee
+        included, to the pot's spending; a sell takes its contracts away and is not charged."""
+        count_e2, ticker = round(order["contracts"] * COUNT_SCALE), order["ticker"]
+        if count_e2 <= 0:
+            return
+        if order["side"] == "no":
+            self.held_e2[ticker] = self.held_e2.get(ticker, 0) - count_e2
+            return
+        self.held_e2[ticker] = self.held_e2.get(ticker, 0) + count_e2
+        cost, fight_id = order["paid"] + order["fee"], order["fight_id"]
+        self.winner_spent += cost
+        self.winner_by_fight[fight_id] = self.winner_by_fight.get(fight_id, 0.0) + cost
 
     def _write(self, name: str, rows: list[Json]) -> None:
         with (self.out / name).open("a", encoding="utf-8") as handle:
@@ -877,7 +919,54 @@ class Trader:
               **({"vision": sight} if sight is not None else {})}],
         )  # fmt: skip
         self._report(fight, number, row, orders, now - bell)
+        if self.winner_budget is not None:
+            self._winner(fight, number, frame, rounds, {"acted_ts": now, "bell_ts": bell}, blocked)
         return "traded"
+
+    def _winner(
+        self, fight: Json, number: int, frame: pl.DataFrame, rounds: pl.DataFrame, stamp: Json,
+        blocked: str | None,
+    ) -> None:  # fmt: skip
+        """The winner rule at a round break, on its own pot: sell the yes contracts held of a
+        fighter whose best bid is `gap` above the model's chance, then buy a fighter's yes where
+        the ask is `gap` below it."""
+        fight_id = fight["fight_id"]
+        link = self.links.filter(pl.col("fight_id") == fight_id)
+        chance = stacked(self.models, frame, rounds) if link.height else None
+        if chance is None:
+            return
+        win = {"win_a": chance, "win_b": 1 - chance}
+        tickers = {side: link[f"ticker_{side}"][0] for side in "ab"}
+        books = {ticker: self.sources.book(ticker) for ticker in tickers.values()}
+
+        def contract(fighter: str, side: str) -> Json:
+            return {"fight_id": fight_id, "rule": "winner", "ticker": tickers[fighter],
+                    "side": side, "fighter": fighter, "k": None}  # fmt: skip
+
+        orders = []
+        for fighter, ticker in tickers.items():
+            held = self.held_e2.get(ticker, 0)
+            if held > 0:  # a no costs under a dollar, so `held` dollars never stops it first
+                orders += decide(
+                    win, number, [contract(fighter, "no")], books, gap=self.gap,
+                    cap=held / COUNT_SCALE, blocked=blocked, most_e2=held,
+                )  # fmt: skip
+        orders += decide(
+            win, number, [contract(fighter, "yes") for fighter in tickers], books, gap=self.gap,
+            cap=self.cap, budget=self.winner_allowance(fight_id), blocked=blocked,
+        )  # fmt: skip
+        for order in orders:
+            self._hold(order)
+        self._write(ORDERS, [{**order, **stamp} for order in orders])
+        done = [
+            f"{'SELL' if o['side'] == 'no' else 'BUY'} {o['fighter']} {o['contracts']:.0f}"
+            for o in orders
+            if o["contracts"] > 0
+        ]
+        self.log(
+            f"    winner: red wins {chance:.2f} (stacked); {', '.join(done) or '-'}; its pot "
+            f"spent ${self.winner_spent:,.2f} of ${self.winner_budget:,.0f}"
+        )
 
     def _report(
         self, fight: Json, number: int, row: Json, orders: list[Json], after: timedelta

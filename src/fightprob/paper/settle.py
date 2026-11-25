@@ -40,12 +40,14 @@ def settle(orders: pl.DataFrame, results: pl.DataFrame) -> pl.DataFrame:
 
 def summary(settled: pl.DataFrame) -> pl.DataFrame:
     """Per rule and in all: contracts looked at, buys, dollars paid and fees, profit on the
-    settled ones, and the return on what was paid."""
+    settled ones, and the return on what was paid. The winner rule's sell, a no bought against
+    the yes held, is neither a buy nor money paid, since Kalshi nets the two; its fee counts."""
     bought = pl.col("contracts") > 0
+    sold = (pl.col("rule") == "winner") & (pl.col("side") == "no")
     aggregates = [
         pl.len().alias("looked_at"),
-        bought.sum().alias("buys"),
-        pl.col("paid").filter(bought).sum().alias("paid"),
+        (bought & ~sold).sum().alias("buys"),
+        pl.col("paid").filter(bought & ~sold).sum().alias("paid"),
         pl.col("fee").filter(bought).sum().alias("fees"),
         pl.col("pnl").filter(bought).sum().alias("profit"),
         (bought & pl.col("result").is_null()).sum().alias("unsettled"),

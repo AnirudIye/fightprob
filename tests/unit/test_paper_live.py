@@ -647,3 +647,22 @@ def test_a_knockdown_order_settles_on_the_winner_market() -> None:
     contract = {"fight_id": "f1", "rule": "knockdown", "ticker": "A", "side": "yes",
                 "fighter": "b", "k": None}  # fmt: skip
     assert live.model_for(contract, {"win_a": 0.7, "win_b": 0.3}) == pytest.approx(0.3)
+
+
+def test_a_sell_and_its_buy_settle_to_the_difference_in_price_less_fees() -> None:
+    from fightprob.paper.settle import ORDER_SCHEMA, settle, summary
+
+    held = {"fight_id": "f1", "rule": "winner", "ticker": "A", "fighter": "a", "k": None,
+            "contracts": 100.0, "best_size": 100.0, "budget_left": None}  # fmt: skip
+    buy = {**held, "side": "yes", "after_round": 1, "model": 0.62, "limit": 0.52,
+           "best_ask": 0.40, "paid": 40.0, "fee": 1.68}  # fmt: skip
+    # Sold into a bid of 0.55: a no at 0.45.
+    sell = {**held, "side": "no", "after_round": 2, "model": 0.65, "limit": 0.55,
+            "best_ask": 0.45, "paid": 45.0, "fee": 1.74}  # fmt: skip
+    orders = pl.DataFrame([buy, sell], schema=ORDER_SCHEMA)
+    for result in ("yes", "no"):
+        settled = settle(orders, pl.DataFrame({"ticker": ["A"], "result": [result]}))
+        assert settled["pnl"].sum() == pytest.approx(100 * (0.55 - 0.40) - 1.68 - 1.74)
+    row = summary(settled).filter(pl.col("rule") == "winner").row(0, named=True)
+    assert (row["buys"], row["paid"]) == (1, 40.0)  # the sell's no is neither a buy nor money paid
+    assert row["fees"] == pytest.approx(1.68 + 1.74)

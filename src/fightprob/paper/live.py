@@ -359,15 +359,18 @@ class Fill:
     fee: float
 
 
-def take(ladder: list[Level], limit: float, cap: float) -> Fill:
-    """Buy the asks at no more than `limit`, cheapest first, until `cap` dollars are spent;
-    the taker fee is charged on each level."""
+def take(ladder: list[Level], limit: float, cap: float, most_e2: int | None = None) -> Fill:
+    """Buy the asks at no more than `limit`, cheapest first, until `cap` dollars are spent (or
+    `most_e2` hundredths of a contract are bought); the taker fee is charged on each level."""
     contracts = paid = fee = 0.0
     for level in ladder:
         price = level.price_e4 / PRICE_SCALE
         if price > limit + 1e-9 or paid >= cap:
             break
         count_e2 = min(level.size_e2, int((cap - paid) / price * COUNT_SCALE))
+        if most_e2 is not None:
+            count_e2 = min(count_e2, most_e2)
+            most_e2 -= count_e2
         if count_e2 <= 0:
             break
         contracts += count_e2 / COUNT_SCALE
@@ -393,11 +396,13 @@ def model_for(contract: Json, chance: Json) -> float | None:
 def decide(
     chance: Json, after_round: int, offered: list[Json], books: dict[str, Json], *,
     gap: float = GAP, cap: float = CAP, budget: float | None = None, blocked: str | None = None,
+    most_e2: int | None = None,
 ) -> list[Json]:  # fmt: skip
     """One row per open contract of the fight: the model, the best ask, and what the rule
     bought (nothing when the ask is not far enough below the model). `budget`, when given,
     is what may still be spent on the card, fees included: each buy is cut to fit it.
-    `blocked`, when given, is why nothing may be bought at this break (the vision check)."""
+    `blocked`, when given, is why nothing may be bought at this break (the vision check).
+    `most_e2`, when given, is the most a buy may take, in hundredths of a contract."""
     rows = []
     left = budget
     for contract in offered:
@@ -409,7 +414,7 @@ def decide(
         ladder = ladders(books[contract["ticker"]])[contract["side"]]
         allowed = cap if left is None else min(cap, max(0.0, left - FEE_ROOM) / (1 + FEE_SHARE))
         allowed = 0.0 if blocked else allowed
-        fill = take(ladder, model - gap, allowed) if allowed > 0 else Fill(0.0, 0.0, 0.0)
+        fill = take(ladder, model - gap, allowed, most_e2) if allowed > 0 else Fill(0.0, 0.0, 0.0)
         before = left
         if left is not None:
             left -= fill.paid + fill.fee

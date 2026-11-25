@@ -47,3 +47,15 @@ def test_traders_at_the_same_moment_share_a_read(monkeypatch: pytest.MonkeyPatch
     assert once(["A", "B"], 1) == 2  # two seconds later: read again
     assert once("other") == 3
     assert len(calls) == 3
+
+
+def test_the_winner_rule_is_off_unless_asked_for() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    cli.add_commands(parser.add_subparsers())
+    for command in (["paper", "live"], ["paper", "rehearse", "--event", "1344"]):
+        args = parser.parse_args(command)
+        assert args.winner is False and args.winner_budget == 1000.0
+        asked = parser.parse_args([*command, "--winner", "--winner-budget", "500"])
+        assert asked.winner and asked.winner_budget == 500.0

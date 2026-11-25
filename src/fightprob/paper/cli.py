@@ -64,6 +64,8 @@ LIVE_BUDGET = 1000.0
 LIVE_CAP = 50.0
 # Of it, this much is kept for the main card: the prelims share the rest.
 LIVE_RESERVE_MAIN = 400.0
+# The winner rule's pot a card, apart from the budget ("allocate an extra 1000 seperately").
+WINNER_BUDGET = 1000.0
 
 # The models a run can trade on, each a set of finish-risk settings laid over the current
 # model's. `paper live` runs them side by side, each with its own budget and folder, on the same
@@ -331,7 +333,8 @@ def _live(args: argparse.Namespace) -> int:
                 "recording": str(folder), "model": model, "hazard_params": MODELS[model],
                 "gap": args.gap, "cap": args.cap, "budget": args.budget,
                 "reserve_main": args.reserve_main, "fit_before": str(before),
-                "started": datetime.now(UTC).isoformat(), **noted}  # fmt: skip
+                "started": datetime.now(UTC).isoformat(), **noted,
+                **({"winner_budget": args.winner_budget} if args.winner else {})}  # fmt: skip
         (out / "meta.json").write_text(json.dumps(meta, indent=1))
         links.write_csv(out / "links.csv")
         offered.write_csv(out / "contracts.csv")
@@ -342,6 +345,7 @@ def _live(args: argparse.Namespace) -> int:
             gap=args.gap, cap=args.cap, budget=args.budget, reserve_main=args.reserve_main,
             vision=vision, log=tagged(f"[{name}] " if many else ""),
             settle_offsets=(10, 20, 45, 60, 90),
+            winner_budget=args.winner_budget if args.winner else None,
         )  # fmt: skip
 
     for name in args.models:
@@ -360,6 +364,11 @@ def _live(args: argparse.Namespace) -> int:
         f"card, at most ${args.cap:,.0f} a contract a round break. Ctrl-C stops it, and running "
         "it again carries on"
     )
+    if args.winner:
+        print(
+            f"winner rule: its own ${args.winner_budget:,.0f} a model for the fight-winner "
+            f"markets, at most ${args.cap:,.0f} a buy; sells are not charged to it"
+        )
     try:
         while not all([trader.step(datetime.now(UTC)) for trader in traders]):
             time.sleep(1.0)
@@ -382,6 +391,8 @@ def _rehearse(args: argparse.Namespace) -> int:
         out = out.with_name(f"{out.name}-vision")
     if args.knockdowns:
         out = out.with_name(f"{out.name}-knockdown")
+    if args.winner:
+        out = out.with_name(f"{out.name}-winner")
     for name in RUN_FILES:  # a rehearsal starts afresh; the model is kept
         (out / name).unlink(missing_ok=True)
     first, last = replay.write_recording(event, out / "recording", delay)
@@ -416,9 +427,12 @@ def _rehearse(args: argparse.Namespace) -> int:
     clock = replay.Clock(first - timedelta(minutes=1))
     sources = Sources(
         replay.fight_pages(event, args.raw / "ufc_live" / "fights", clock),
-        # The knockdown rule buys winner contracts, so their tape stands in for their books too.
+        # The knockdown and winner rules trade winner contracts: their tape stands in for books.
         replay.tape_books(
-            pl.concat([prop_trades, winner_trades]) if args.knockdowns else prop_trades, clock
+            pl.concat([prop_trades, winner_trades])
+            if args.knockdowns or args.winner
+            else prop_trades,
+            clock,
         ),
         replay.tape_trades(winner_trades),
     )
@@ -438,6 +452,7 @@ def _rehearse(args: argparse.Namespace) -> int:
         Recording(out / "recording"), fights, links, offered, models, sources, out,
         gap=args.gap, cap=args.cap, budget=args.budget, reserve_main=args.reserve_main,
         vision=vision, log=print if args.verbose else lambda _: None, inround=inround,
+        winner_budget=args.winner_budget if args.winner else None,
     )  # fmt: skip
     while clock.now <= last + timedelta(minutes=10) and not trader.step(clock.now):
         clock.now += timedelta(seconds=1)
@@ -516,6 +531,13 @@ def _report(folder: Path, results: pl.DataFrame) -> pl.DataFrame:
         )
         print("\nby rule:")
         print(summary(settled))
+    sold = (pl.col("rule") == "winner") & (pl.col("side") == "no") & (pl.col("contracts") > 0)
+    sells = settled.filter(sold).height
+    if sells:
+        print(
+            f"winner: {sells} sells, listed among the buys as a no on the fighter's contract "
+            "(Kalshi nets it against the yes held); not counted as buys or as money paid"
+        )
     print(f"written: {folder / 'settled.csv'}")
     return settled
 
@@ -551,6 +573,23 @@ def _settle(args: argparse.Namespace) -> int:
     print(folder)
     _report(folder, results)
     return 0
+
+
+def _winner_arguments(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--winner",
+        action="store_true",
+        help="also trade the fight-winner markets at each round break, from a pot of its own: "
+        "buy a fighter where the model is the gap above the ask, sell what is held where the "
+        "bid is the gap above the model",
+    )
+    command.add_argument(
+        "--winner-budget",
+        type=float,
+        default=WINNER_BUDGET,
+        help="dollars for the winner rule on the card, fees included, apart from --budget; it "
+        "holds back the same share for the main card as --budget does",
+    )
 
 
 def add_commands(groups: Any) -> None:
@@ -602,6 +641,7 @@ def add_commands(groups: Any) -> None:
     live.add_argument(
         "--marks", type=Path, help="the owner's stream marks (`feed mark`), for the stream delay"
     )
+    _winner_arguments(live)
     live.set_defaults(func=_live)
 
     rehearse = commands.add_parser(
@@ -640,6 +680,7 @@ def add_commands(groups: Any) -> None:
     )
     rehearse.add_argument("--derived", type=Path, default=DEFAULT_DERIVED)
     rehearse.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    _winner_arguments(rehearse)
     rehearse.set_defaults(func=_rehearse)
 
     check = commands.add_parser(

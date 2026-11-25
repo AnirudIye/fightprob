@@ -439,6 +439,15 @@ def decide(
     return rows
 
 
+def pot_left(budget: float, spent: float, reserve: float, prelims: float, main: bool) -> float:
+    """What a pot may still spend on a fight: its budget less what it has spent and, off the
+    main card, no more than its budget less the main card's reserve and the prelims' spending."""
+    left = budget - spent
+    if reserve and not main:
+        left = min(left, budget - reserve - prelims)
+    return max(0.0, left)
+
+
 class Recording:
     """The recorder's log (`changes.jsonl`, `polls.jsonl`), read as it grows. Lines time-
     stamped after `now` are held back, so a recording made up in advance (the rehearsal)
@@ -601,10 +610,8 @@ class Trader:
         the main card, no more than the budget less the main card's reserve allows."""
         if self.budget is None:
             return None
-        left = self.budget - self.spent
-        if self.reserve_main and fight_id not in self._main:
-            left = min(left, self.budget - self.reserve_main - self._prelims_spent())
-        return max(0.0, left)
+        main = fight_id in self._main
+        return pot_left(self.budget, self.spent, self.reserve_main, self._prelims_spent(), main)
 
     def _write(self, name: str, rows: list[Json]) -> None:
         with (self.out / name).open("a", encoding="utf-8") as handle:

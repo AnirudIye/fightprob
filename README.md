@@ -664,6 +664,24 @@ settled yet.
 
 ### Paper trading during a card
 
+Replayed at $100 a card ($5 a buy, $40 kept for the main card, and the winner rule's own $100)
+on the 74 cards since Kalshi listed UFC fights in May 2025, every rule made money on paper.
+Prop markets exist on 41 of those cards.
+
+| Rule | Cards | Paper profit | Return (95% interval) |
+|---|---|---|---|
+| Decision | 41 | +$582 on $1,664 | +35.0% (+5.7% to +65.2%) |
+| Goes the distance | 41 | +$288 on $1,225 | +23.5% (+6.6% to +39.8%) |
+| "Lasts" past a later round | 41 | +$99 on $278 | +35.8% (+3.2% to +66.7%) |
+| All prop rules | 41 | +$969 on $3,167 | +30.6% (+10.8% to +50.3%) |
+| Fight winner, buys and sells | 74 | +$609 on $1,969 | +30.9% (-7.0% to +93.1%) |
+
+On the 6 forward cards alone the prop rules made +17.0% (-26.2% to +63.0%) and the winner rule
++31.3% (-8.5% to +70.0%). Within a card, buys where the model sat more than 0.25 above the price
+returned +85% on the earlier cards (+26% to +173%) and +34% on the forward ones (-21% to +98%).
+Replays read high: they use the final statistics, which the live feed revises, and fill at the
+best price in the next 30 s of trades.
+
 `fightprob paper live` runs the three in-fight rules above during a real card, on paper. It
 reads the recorder's log (`fightprob feed watch`), and 30 s after each round's bell, with the
 fight still on, it reads that fight's round statistics from UFC's live feed, runs the model

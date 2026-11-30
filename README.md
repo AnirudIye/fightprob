@@ -31,7 +31,7 @@ knockdown. Kalshi stays 0.060 ahead of it across the priced moments of May 2025 
 and is level with it after a knockdown. The paper trader doesn't use it.
 
 The tables below were frozen on 23 October 2026 on data to 10 October 2026; the data now runs
-to 7 November 2026. In short:
+to 21 November 2026. In short:
 
 - **The stats-only winner model** picks the winner at 75.8% of the 1,941 round breaks of the
   1,000 most recent fights to 10 October (76.0% for the current model), against 68.1% for the
@@ -41,11 +41,12 @@ to 7 November 2026. In short:
 - **The market is better.** At the bell Kalshi's price is 4.2 points more accurate (1.2 to
   7.6) on the 814 round breaks it priced, and the round statistics add nothing detectable to it.
   The current model trails by the same 4.2 points and by 0.038 in log-loss where the previous
-  one trailed by 0.046. On the 69 newest round breaks its log-loss is 0.017 below Kalshi's, a
-  margin 38 fights cannot tell from zero (-0.093 to +0.056).
+  one trailed by 0.046. On the 110 round breaks of the 58 newest fights the order flips: the
+  model's log-loss is 0.4576 against Kalshi's 0.5077.
 - **Paper trading** on where the model and Kalshi's prop markets disagree (decision, distance,
-  "lasts") made money in backtests and in rehearsals of 35 past cards; the first live paper
-  card (17 October, 12 finishes in 13 fights) lost $774 of $1,000.
+  "lasts") made money in backtests and in paper replays of 41 past cards (+30.6% at $100 a
+  card, +10.8% to +50.3%); the two live paper cards in October, at $1,000 a card with the
+  previous model, lost $774 and $84.
 - **Video:** the fight clock, poses and which fighter is which work on broadcast uploads; the
   position rule (seconds at distance, in the clinch and on the ground) passed a test fixed in
   advance on 45 unseen fights; a strike spotter learned from UFC's per-round counts did not
@@ -68,7 +69,12 @@ to 7 November 2026. In short:
   later round breaks by the width of its interval (-0.0030 as read, -0.0058 to -0.0001) and lost
   on the four newest cards, so it is not adopted. A knockdown probe on the same encoder passed
   once it read one crop around everyone in the cage: 23 of 34 knockdowns at 24 false alarms an
-  hour of video.
+  hour of video. On every fight it never saw, it now finds 39 of 53 knockdowns, 74% (60% to
+  84%), at the same rate of false alarms.
+  Four later ideas lost or missed their gates: the winner of a 32-entrant arena of model changes
+  (+0.0004 log-loss, -0.0005 to +0.0013), buying the knockdown scorer as the feed logs it
+  (-55.5%), buying "by submission" after a submission attempt (-54.1%) and cross-venue
+  arbitrage (-12.2%), the last three in paper replays.
 
 What is built: data, market backfill and the stats-only winner model, measured against the
 live Kalshi and Polymarket prices. The video work's first step ran on 30 fights: the fight clock is read off the broadcast (the official

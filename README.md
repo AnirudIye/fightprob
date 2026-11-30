@@ -11,12 +11,17 @@ This is a research project. It places no orders and holds no real money.
 
 ## Status
 
-A new model replaced the previous one on 7 November 2026, the winner of a 16-entrant knockout.
-On the fights kept sealed until the knockout ended (April to 10 October 2026, 378 round breaks)
-its log-loss is 0.5324 against the previous model's 0.5537, a change of -0.0213 (95% interval
--0.0458 to +0.0010). On the four cards held since, which nothing in the knockout had seen (17
-October to 7 November, 69 round breaks of 38 fights), it scores 0.5157 against 0.5695: -0.0538
-(-0.0983 to -0.0167).
+On the 58 newest fights (17 October to 21 November 2026, 110 round breaks) the model picked the
+eventual winner at 76.4% of round breaks (95% interval 66.4% to 85.7%), against 68.2% for both
+Kalshi and Polymarket at the bell, and its log-loss was 0.4576 against their 0.5077 and 0.5111.
+Log-loss is the measure the model is tuned on: it rewards being confident and right and punishes
+being confident and wrong. Over all 260 fights since 1 April 2026 the model picks 74.0% and the
+markets lead it, Kalshi at 77.5% and Polymarket at 77.1%. In paper replays at $100 a card, its
+prop-market rules made +$969 on $3,167 across 41 cards, +30.6% (+10.8% to +50.3%).
+
+The current model, the winner of a [16-model
+knockout](#the-prior-updating-model-from-a-16-entrant-knockout), replaced the previous one on
+7 November 2026.
 
 Since 13 November a second model works inside the round: every 30 s it updates the last
 round-break reading from the knockdowns, takedowns, submission attempts and reversals the feed

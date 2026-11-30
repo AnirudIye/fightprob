@@ -564,6 +564,14 @@ fifteen choosing fights with 24 false alarms an hour; it would need training on 
 knockdowns. The favourite-longshot pattern is real but small: long shots lose heavily,
 favourites barely pay. The model at round breaks still trails both venues (section above).
 
+Two faster rules, tested on paper on 28 November 2026 with their settings fixed first, lost.
+Buying a fighter's "by submission" contract 11 s after the feed logged their submission attempt,
+and selling 2 minutes later, lost 54.1% (-68.8% to -40.5%) on 18 buys over the cards after
+10 October, since the price had already moved by the time the feed posted the attempt.
+Cross-venue arbitrage, buying Polymarket first and then Kalshi when the pair cost 0.97 or less,
+lost $654 of $5,343 (-12.2%) over six cards: the paired trades made about 1%, but Kalshi often
+refused the second leg once its price had moved, and the single legs lost.
+
 ### Using the model itself to trade
 
 Three ways of trading on the model's own numbers were tried on the tapes, each judged on

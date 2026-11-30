@@ -653,6 +653,15 @@ The rules were fixed before the knockout, which judged entrants on the winner's 
 alone. The current model's design fights still overlap these months, so its column describes
 it; the cards after 10 October 2026 are its test.
 
+### Trading the fight winner
+
+The winner rule (`--winner`) trades each fighter's Kalshi winner contract from a pot of its own.
+At each round break it sells the contracts it holds where the best bid is 0.10 or more above the
+model's chance, then buys where the model is 0.10 or more above the ask. In paper replays at
+$1,000 a card it made +39.2% on the 35 recorded cards (-15.2% to +136.9%) and +29.8% on the 6
+cards after 10 October (-10.2% to +68.4%). Both intervals include zero, so the rule isn't
+settled yet.
+
 ### Paper trading during a card
 
 `fightprob paper live` runs the three in-fight rules above during a real card, on paper. It

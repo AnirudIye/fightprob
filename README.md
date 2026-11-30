@@ -762,6 +762,8 @@ if every round is perturbed). The current model loses more (76.0% to 74.8%; log-
 instead of +33.1%; the change is -9%, 95% range -$8,300 to +$1,200), almost all of it on the
 decision rule; the distance and "lasts" rules hardly move. The trader now logs every round's
 statistics as it read them at each break, so each card adds to this measurement.
+A search on 28 November 2026 found no live statistics source shown to be closer to UFC's final
+figures than its own feed.
 Training on perturbed statistics recovers little of that +0.022: a model whose training rows
 read each break's newest round with a random live revision scores 0.0029 better on statistics
 as read (-0.0054 to -0.0003, 2,594 development breaks) and 0.0033 worse on final ones, above

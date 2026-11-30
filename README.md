@@ -92,6 +92,20 @@ the case where the model sides with one venue against the other.
 
 ## Results so far
 
+The current model against both venues' prices at the bell, on fights after the data it was
+built on. Each cell gives the share of round breaks where it picked the eventual winner, then
+log-loss (lower is better):
+
+| Fights | Round breaks / fights | Current model | Kalshi | Polymarket |
+|---|---|---|---|---|
+| 17 October to 21 November 2026 (newest) | 110 / 58 | 76.4% (66.4 to 85.7), 0.4576 | 68.2%, 0.5077 | 68.2%, 0.5111 |
+| 1 April to 10 October 2026 (sealed) | 383 / 202 | 73.4% (68.1 to 78.6), 0.5322 | 80.2%, 0.4772 | 79.7%, 0.4745 |
+| Both | 493 / 260 | 74.0% (69.3 to 78.7), 0.5156 | 77.5%, 0.4841 | 77.1%, 0.4828 |
+
+Each venue's figures count only the breaks it priced: all 110 in the newest window, 378 and 375
+in the sealed one, 488 and 485 in both. On the newest fights the model leads both venues; over
+all 260 the markets lead.
+
 Share of correct winner picks at each round break, among fights still in progress. No
 video is involved yet. The model stacks three predictors: a simulator (finish risk for
 each remaining round, plus a decision probability from estimated scorecards), a boosted

@@ -300,6 +300,12 @@ though the live feed posts actions some seconds later, and a moment's clock time
 logged start plus the seconds gone, which runs early when a round is paused. The paper trader
 doesn't use the model. Reproduce the second table with `uv run fightprob eval inround`.
 
+Buying the knockdown scorer's winner contract where this model sat 0.10 above Kalshi's ask
+(`paper rehearse --knockdowns`) lost in paper replays: -55.5% (-76.8% to -30.1%) on the 35
+recorded cards and -85.3% (-100.0% to -59.0%) on the 5 cards after 10 October. More than half
+of its buys came after a stoppage that the market had already priced and the feed had not yet posted, so the
+live paper trader leaves the rule off.
+
 ### Attempts to improve the model
 
 Every variant was compared with the current model on the validation period only (981

@@ -368,6 +368,11 @@ interval +1.0 to +9.0). It is still worse than the price by itself (80.2%; -2.1 
 and the statistics add nothing to it. Reproduce with
 `uv run fightprob eval market --anchor-from 2026-04-01`.
 
+The last round of changes, 32 entrants tested against each other in late November 2026, left the
+model as it is: the winner scored +0.0004 log-loss over 260 fights (-0.0005 to +0.0013) and failed
+its gate, which was fixed in advance. The data on hand supports only changes far smaller than 260
+fights can detect, about 0.02 in log-loss.
+
 ### The prior-updating model from a 16-entrant knockout
 
 From 29 October to 7 November 2026, 16 agents each changed the model on a branch of their own

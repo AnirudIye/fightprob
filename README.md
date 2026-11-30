@@ -423,11 +423,13 @@ is read has to be wider. One that assumes only the values' bounds runs from -1.8
 these 38 fights. A narrower one (an asymptotic confidence sequence) was checked on 14 November
 2026 against streams of 500 fights drawn from real differences with their mean removed: it
 wrongly excluded zero in at most 3.2% of them, where a plain 95% interval read after every card
-did in 20% to 34%. Over the 240 fights since 1 April 2026 that chose nothing (the sealed window
-and these four cards) it gives -0.0223 (-0.0510 to +0.0065), with zero inside at each of 28
-weekly looks. So the gain over the previous model holds for a single reading of those fights
-(-0.0417 to -0.0038) and not yet for repeated ones. If later fights resemble these, half of the
-redrawn streams get there by about 330 fights.
+did in 20% to 34%. Over the 260 fights since 1 April 2026 that chose nothing (the sealed window
+and the six cards to 21 November) it gives -0.0213 (-0.0478 to +0.0052), with zero inside at
+each of 30 weekly looks. So the gain over the previous model holds for a single reading of those
+fights (-0.0394 to -0.0046) and not yet for repeated ones. If later fights resemble these, half
+of the redrawn streams get there by about 349 fights.
+With the six cards to 21 November (110 round breaks of 58 fights) the model's log-loss is
+0.4576, below Kalshi's 0.5077 and Polymarket's 0.5111 ([Results so far](#results-so-far)).
 
 ### Paper trades when one venue is the outlier
 

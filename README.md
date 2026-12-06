@@ -104,7 +104,10 @@ log-loss (lower is better):
 
 Each venue's figures count only the breaks it priced: all 110 in the newest window, 378 and 375
 in the sealed one, 488 and 485 in both. On the newest fights the model leads both venues; over
-all 260 the markets lead.
+all 260 the markets lead. Against the previous model the current one's log-loss is 0.0213 lower
+over the 260 fights. Read once, that gap's interval is -0.0394 to -0.0046; read every week, with
+an interval that stays valid however often it's checked, it's -0.0478 to +0.0052, so the weekly
+scorecard can't call it yet.
 
 Share of correct winner picks at each round break, among fights still in progress. No
 video is involved yet. The model stacks three predictors: a simulator (finish risk for

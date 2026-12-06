@@ -800,3 +800,41 @@ def test_without_the_winner_option_the_trader_is_unchanged(
     checkpoints = [(tmp_path / n / "out" / live.CHECKPOINTS).read_text() for n in ("on", "off")]
     assert checkpoints[0] == checkpoints[1]
     assert off.winner_spent == 0.0 and off.held_e2 == {}
+
+
+def _winner_contract(side: str) -> dict[str, object]:
+    return {
+        "fight_id": "1",
+        "rule": "winner",
+        "ticker": "W",
+        "side": side,
+        "fighter": "a",
+        "k": None,
+    }
+
+
+def test_a_buy_under_the_floor_is_skipped_and_marked() -> None:
+    book = {
+        "W": {"orderbook_fp": {"no_dollars": [["0.99", "1000"], ["0.80", "1000"]]}}
+    }  # asks 0.01, 0.20
+    (order,) = live.decide({"win_a": 0.40}, 1, [_winner_contract("yes")], book, cap=5.0)
+    assert order["contracts"] == 0 and order["paid"] == 0
+    assert order["best_ask"] == 0.01 and order["skipped"] == "below floor"
+
+
+def test_a_buy_at_the_floor_goes_ahead() -> None:
+    book = {"W": {"orderbook_fp": {"no_dollars": [["0.95", "1000"]]}}}  # ask 0.05
+    (order,) = live.decide({"win_a": 0.40}, 1, [_winner_contract("yes")], book, cap=5.0)
+    assert order["contracts"] == pytest.approx(100.0) and "skipped" not in order
+
+
+def test_the_winner_rules_sell_is_not_held_back_by_the_floor() -> None:
+    book = {"W": {"orderbook_fp": {"yes_dollars": [["0.97", "1000"]]}}}  # no asks at 0.03
+    (order,) = live.decide({"win_a": 0.80}, 1, [_winner_contract("no")], book, cap=5.0)
+    assert order["contracts"] > 0 and "skipped" not in order
+
+
+def test_a_floor_of_zero_buys_the_cheap_ask_as_before() -> None:
+    book = {"W": {"orderbook_fp": {"no_dollars": [["0.99", "1000"]]}}}  # ask 0.01
+    (order,) = live.decide({"win_a": 0.40}, 1, [_winner_contract("yes")], book, cap=5.0, floor=0.0)
+    assert order["contracts"] == pytest.approx(500.0)

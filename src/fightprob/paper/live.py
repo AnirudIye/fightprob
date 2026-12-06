@@ -68,6 +68,9 @@ from fightprob.paper.vision import feed_seconds
 Json = dict[str, Any]
 
 GAP = 0.10
+# No buy where the best ask is under this: a market that sure after a round usually knows
+# something the statistics don't (often that UFC's feed is behind the fight).
+FLOOR = 0.05
 CAP = 500.0
 # Kalshi's taker fee is 0.07 x price x (1 - price) a contract, so at most 7% of the price paid,
 # plus up to a cent of rounding a price level; a buy is sized to leave room for it.
@@ -405,13 +408,14 @@ def model_for(contract: Json, chance: Json) -> float | None:
 def decide(
     chance: Json, after_round: int, offered: list[Json], books: dict[str, Json], *,
     gap: float = GAP, cap: float = CAP, budget: float | None = None, blocked: str | None = None,
-    most_e2: int | None = None,
+    most_e2: int | None = None, floor: float = FLOOR,
 ) -> list[Json]:  # fmt: skip
     """One row per open contract of the fight: the model, the best ask, and what the rule
     bought (nothing when the ask is not far enough below the model). `budget`, when given,
     is what may still be spent on the card, fees included: each buy is cut to fit it.
     `blocked`, when given, is why nothing may be bought at this break (the vision check).
-    `most_e2`, when given, is the most a buy may take, in hundredths of a contract."""
+    `most_e2`, when given, is the most a buy may take, in hundredths of a contract.
+    A buy whose best ask is under `floor` is skipped; the winner rule's sells are not."""
     rows = []
     left = budget
     for contract in offered:
@@ -423,6 +427,9 @@ def decide(
         ladder = ladders(books[contract["ticker"]])[contract["side"]]
         allowed = cap if left is None else min(cap, max(0.0, left - FEE_ROOM) / (1 + FEE_SHARE))
         allowed = 0.0 if blocked else allowed
+        sell = contract["rule"] in ("winner", "knockdown") and contract["side"] == "no"
+        cheap = not sell and bool(ladder) and ladder[0].price_e4 < round(floor * PRICE_SCALE)
+        allowed = 0.0 if cheap else allowed
         fill = take(ladder, model - gap, allowed, most_e2) if allowed > 0 else Fill(0.0, 0.0, 0.0)
         before = left
         if left is not None:
@@ -443,6 +450,7 @@ def decide(
                 "fee": fill.fee,
                 "budget_left": before,
                 **({"blocked": blocked} if blocked else {}),
+                **({"skipped": "below floor"} if cheap else {}),
             }
         )
     return rows
@@ -563,6 +571,7 @@ class Trader:
     cap: float = CAP
     budget: float | None = None
     reserve_main: float = 0.0
+    floor: float = FLOOR
     # The video's summary of a round of a fight (`paper.vision`); when set, a buy goes ahead
     # only if the video agrees with the feed about the round.
     vision: Callable[[Json, int], Json | None] | None = None
@@ -802,7 +811,7 @@ class Trader:
         books = {contract["ticker"]: self.sources.book(contract["ticker"]) for contract in offered}
         orders = decide(
             {"win_a": chance, "win_b": 1 - chance}, number - 1, offered, books,
-            gap=self.gap, cap=self.cap, budget=self.allowance(fight["fight_id"]),
+            gap=self.gap, floor=self.floor, cap=self.cap, budget=self.allowance(fight["fight_id"]),
         )  # fmt: skip
         self._spend(fight["fight_id"], orders)
         self._write(ORDERS, [{**order, "acted_ts": now, "knockdown": str(action.get("ActionId"))}
@@ -905,7 +914,15 @@ class Trader:
         left = self.allowance(fight["fight_id"])
         blocked = None if sight is None or sight["allows"] else sight["why"]
         orders = decide(
-            row, number, offered, books, gap=self.gap, cap=self.cap, budget=left, blocked=blocked
+            row,
+            number,
+            offered,
+            books,
+            gap=self.gap,
+            floor=self.floor,
+            cap=self.cap,
+            budget=left,
+            blocked=blocked,
         )
         self._spend(fight["fight_id"], orders)
         stamped = [{**order, "acted_ts": now, "bell_ts": bell} for order in orders]
@@ -948,12 +965,12 @@ class Trader:
             held = self.held_e2.get(ticker, 0)
             if held > 0:  # a no costs under a dollar, so `held` dollars never stops it first
                 orders += decide(
-                    win, number, [contract(fighter, "no")], books, gap=self.gap,
+                    win, number, [contract(fighter, "no")], books, gap=self.gap, floor=self.floor,
                     cap=held / COUNT_SCALE, blocked=blocked, most_e2=held,
                 )  # fmt: skip
         orders += decide(
             win, number, [contract(fighter, "yes") for fighter in tickers], books, gap=self.gap,
-            cap=self.cap, budget=self.winner_allowance(fight_id), blocked=blocked,
+            floor=self.floor, cap=self.cap, budget=self.winner_allowance(fight_id), blocked=blocked,
         )  # fmt: skip
         for order in orders:
             self._hold(order)

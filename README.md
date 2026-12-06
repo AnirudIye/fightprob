@@ -1056,6 +1056,7 @@ uv run fightprob paper rehearse --event 1344   # the same trader on a past card,
 uv run fightprob paper rehearse --event 1294 --vision  # with the check against the stored video
 uv run fightprob paper live --vision-looks FILE --marks FILE  # adds the trader checked against the video
 uv run fightprob paper live --winner   # also trades the fight-winner markets from a pot of their own
+uv run fightprob paper live --floor 0  # turns off the 5-cent floor (no buy under $0.05; on by default)
 uv run fightprob paper rehearse --event 1344 --winner      # the winner rule on a past card
 uv run fightprob paper rehearse --event 1344 --knockdowns  # buys after each knockdown (lost; off in paper live)
 uv run fightprob paper settle          # after a card: each simulated buy settled on Kalshi's result

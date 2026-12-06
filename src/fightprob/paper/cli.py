@@ -29,6 +29,7 @@ from fightprob.paper import replay
 from fightprob.paper.live import (
     CAP,
     CHECKPOINTS,
+    FLOOR,
     GAP,
     KNOCKDOWNS,
     ORDERS,
@@ -331,7 +332,7 @@ def _live(args: argparse.Namespace) -> int:
         models = frozen_models(args.processed, before, out / "models.pkl", MODELS[model])
         meta = {"event": event.get("Name"), "event_id": event.get("EventId"),
                 "recording": str(folder), "model": model, "hazard_params": MODELS[model],
-                "gap": args.gap, "cap": args.cap, "budget": args.budget,
+                "gap": args.gap, "floor": args.floor, "cap": args.cap, "budget": args.budget,
                 "reserve_main": args.reserve_main, "fit_before": str(before),
                 "started": datetime.now(UTC).isoformat(), **noted,
                 **({"winner_budget": args.winner_budget} if args.winner else {})}  # fmt: skip
@@ -342,7 +343,8 @@ def _live(args: argparse.Namespace) -> int:
         print(f"{name} (fitted on fights before {before}): paper buys into {out}")
         return Trader(
             Recording(folder), fights, links, offered, models, sources, out,
-            gap=args.gap, cap=args.cap, budget=args.budget, reserve_main=args.reserve_main,
+            gap=args.gap, floor=args.floor, cap=args.cap, budget=args.budget,
+            reserve_main=args.reserve_main,
             vision=vision, log=tagged(f"[{name}] " if many else ""),
             settle_offsets=(10, 20, 45, 60, 90),
             winner_budget=args.winner_budget if args.winner else None,
@@ -450,7 +452,8 @@ def _rehearse(args: argparse.Namespace) -> int:
     )
     trader = Trader(
         Recording(out / "recording"), fights, links, offered, models, sources, out,
-        gap=args.gap, cap=args.cap, budget=args.budget, reserve_main=args.reserve_main,
+        gap=args.gap, floor=args.floor, cap=args.cap, budget=args.budget,
+        reserve_main=args.reserve_main,
         vision=vision, log=print if args.verbose else lambda _: None, inround=inround,
         winner_budget=args.winner_budget if args.winner else None,
     )  # fmt: skip
@@ -617,6 +620,12 @@ def add_commands(groups: Any) -> None:
         "--cap", type=float, default=LIVE_CAP, help="dollars per contract per round break"
     )
     live.add_argument(
+        "--floor",
+        type=float,
+        default=FLOOR,
+        help="no buy where the best ask is under this (0 turns it off)",
+    )
+    live.add_argument(
         "--budget",
         type=float,
         default=LIVE_BUDGET,
@@ -657,6 +666,12 @@ def add_commands(groups: Any) -> None:
     rehearse.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED)
     rehearse.add_argument("--gap", type=float, default=GAP)
     rehearse.add_argument("--cap", type=float, default=CAP)
+    rehearse.add_argument(
+        "--floor",
+        type=float,
+        default=FLOOR,
+        help="no buy where the best ask is under this (0 turns it off)",
+    )
     rehearse.add_argument("--budget", type=float, help="dollars for the whole card (default: none)")
     rehearse.add_argument(
         "--reserve-main", type=float, default=0.0, help="dollars kept for the main card"

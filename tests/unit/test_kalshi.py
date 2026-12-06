@@ -69,3 +69,21 @@ def test_rate_limited_request_is_retried_after_the_advised_delay() -> None:
     assert len(calls) == 2
     assert sleeps == [3.0]
     assert client.requests_made == 2
+
+
+def test_fight_clocks_map_winner_events_to_their_live_data() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/milestones":
+            assert request.url.params["type"] == "mma_match"
+            rows = [
+                {"id": "m1", "details": {"main_game_event_ticker": "KXUFCFIGHT-X"}},
+                {"id": "m2", "details": {"main_game_event_ticker": "KXUFCFIGHT-Y"}},
+            ]
+            return httpx.Response(200, json={"milestones": rows, "cursor": ""})
+        assert request.url.path == "/live_data/mma_match/milestone/m1"
+        return httpx.Response(200, json={"live_data": {"details": {"current_round": 2}}})
+
+    kalshi = _client(httpx.MockTransport(handler))
+    ids = kalshi.fight_milestones("2026-12-05T00:00:00Z")
+    assert ids == {"KXUFCFIGHT-X": "m1", "KXUFCFIGHT-Y": "m2"}
+    assert kalshi.fight_clock("m1") == {"current_round": 2}

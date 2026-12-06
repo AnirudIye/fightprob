@@ -97,6 +97,25 @@ class KalshiPublic:
         }
         yield from self._pages("/events", "events", params)
 
+    def fight_milestones(self, since: str) -> dict[str, str]:
+        """UFC fights' live-data milestones starting from `since` (ISO time), by the fight's
+        winner event ticker."""
+        rows = self._pages(
+            "/milestones", "milestones", {"type": "mma_match", "minimum_start_date": since}
+        )
+        return {
+            row["details"]["main_game_event_ticker"]: row["id"]
+            for row in rows
+            if (row.get("details") or {}).get("main_game_event_ticker")
+        }
+
+    def fight_clock(self, milestone_id: str) -> Json:
+        """A fight's live state from Kalshi's data provider (OpticOdds), independent of UFC's
+        feed: `status`, `current_round` and, once over, the result."""
+        found = self._get(f"/live_data/mma_match/milestone/{milestone_id}")
+        details: Json = (found.get("live_data") or {}).get("details") or {}
+        return details
+
     def orderbook(self, ticker: str, depth: int = 50) -> Json:
         """Resting bids of a market: `orderbook_fp.yes_dollars` and `no_dollars`."""
         return self._get(f"/markets/{ticker}/orderbook", {"depth": depth})

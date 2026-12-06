@@ -548,14 +548,31 @@ def due_reads(since_bell_s: float, done: frozenset[int], offsets: tuple[int, ...
     return sorted(offset for offset in offsets if offset <= since_bell_s and offset not in done)
 
 
+def feed_behind(after_round: int, live: Json | None) -> str | None:
+    """Why the feed is too far behind the fight to buy at this break, from an independent live
+    clock (Kalshi's live data, from OpticOdds), or None. At the break after round k the fight
+    should be between rounds or in round k + 1; round k + 2 or a finished fight means UFC's feed
+    is at least a round behind, and the market has priced what the feed has not shown yet."""
+    if not live:
+        return None
+    if live.get("status") in ("closed", "finished") or live.get("widget_status") == "finished":
+        return "feed behind: the live clock has the fight over"
+    current = live.get("current_round")
+    if isinstance(current, int) and current >= after_round + 2:
+        return f"feed behind: the live clock is in round {current}"
+    return None
+
+
 @dataclass
 class Sources:
     """Where the trader reads from: the fight's live page by feed id, a market's order book
-    by ticker, and the winner market's trades between two times (for the pre-fight price)."""
+    by ticker, the winner market's trades between two times (for the pre-fight price), and an
+    independent live clock by fight id (None when there is none)."""
 
     fight: Callable[[int], Json | None]
     book: Callable[[str], Json]
     trades: Callable[[list[str], datetime, datetime], pl.DataFrame]
+    clock: Callable[[str], Json | None] = lambda _: None
 
 
 @dataclass
@@ -913,6 +930,8 @@ class Trader:
                 books[contract["ticker"]] = self.sources.book(contract["ticker"])
         left = self.allowance(fight["fight_id"])
         blocked = None if sight is None or sight["allows"] else sight["why"]
+        clock = self.sources.clock(fight["fight_id"])
+        blocked = feed_behind(number, clock) or blocked
         orders = decide(
             row,
             number,
@@ -933,7 +952,8 @@ class Trader:
             CHECKPOINTS,
             [{**base, "status": "traded", "model": model, "statistics": statistics,
               "contracts": len(orders), "bought": sum(o["contracts"] > 0 for o in orders),
-              **({"vision": sight} if sight is not None else {})}],
+              **({"vision": sight} if sight is not None else {}),
+              **({"clock": clock} if clock is not None else {})}],
         )  # fmt: skip
         self._report(fight, number, row, orders, now - bell)
         if self.winner_budget is not None:

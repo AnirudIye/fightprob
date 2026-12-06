@@ -838,3 +838,36 @@ def test_a_floor_of_zero_buys_the_cheap_ask_as_before() -> None:
     book = {"W": {"orderbook_fp": {"no_dollars": [["0.99", "1000"]]}}}  # ask 0.01
     (order,) = live.decide({"win_a": 0.40}, 1, [_winner_contract("yes")], book, cap=5.0, floor=0.0)
     assert order["contracts"] == pytest.approx(500.0)
+
+
+@pytest.mark.parametrize(
+    ("after_round", "details", "behind"),
+    [
+        (1, None, False),  # no live data: no check
+        (1, {"status": "live", "current_round": 1}, False),  # still in the break
+        (1, {"status": "live", "current_round": 2}, False),  # the next round, just begun
+        (1, {"status": "live", "current_round": 3}, True),  # a whole round later
+        (2, {"status": "closed", "current_round": 2}, True),  # already over
+        (2, {"widget_status": "finished"}, True),
+    ],
+)
+def test_the_feed_is_behind_when_the_live_clock_is_a_round_ahead_or_over(
+    after_round: int, details: dict[str, Any] | None, behind: bool
+) -> None:
+    assert (live.feed_behind(after_round, details) is not None) is behind
+
+
+def test_a_break_the_live_clock_has_passed_is_logged_but_not_bought(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(live.Trader, "_prior", lambda self, fight_id, first_bell: 0.55)
+    trader = _trader(tmp_path, [_page(1)], monkeypatch)
+    over = {"status": "closed", "current_round": 2}
+    trader.sources = live.Sources(
+        trader.sources.fight, trader.sources.book, trader.sources.trades, clock=lambda _: over
+    )
+    trader.step(BELL + timedelta(seconds=30))
+    (order,) = live.read_lines(tmp_path / "out" / live.ORDERS)
+    assert order["contracts"] == 0 and order["blocked"].startswith("feed behind")
+    (checkpoint,) = live.read_lines(tmp_path / "out" / live.CHECKPOINTS)
+    assert checkpoint["clock"] == over

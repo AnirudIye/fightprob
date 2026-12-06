@@ -325,7 +325,28 @@ def _live(args: argparse.Namespace) -> int:
         found = trades_frame(raw)
         return found.filter((pl.col("created_ts") > start) & (pl.col("created_ts") <= end))
 
-    sources = Sources(shared(page), shared(book), shared(trades))
+    # An independent live clock per fight (Kalshi's live data), to skip buying when UFC's feed
+    # is a round or more behind the fight.
+    try:
+        found = kalshi.fight_milestones(f"{event_date - timedelta(days=1)}T00:00:00Z")
+    except httpx.HTTPError:
+        found = {}
+    milestones = {
+        row["fight_id"]: found[row["event_ticker"]]
+        for row in links.iter_rows(named=True)
+        if row["event_ticker"] in found
+    }
+    print(f"live clock (Kalshi's live data) for {len(milestones)} of {links.height} fights")
+
+    def clock(fight_id: str) -> Json | None:
+        if fight_id not in milestones:
+            return None
+        try:
+            return kalshi.fight_clock(milestones[fight_id])
+        except httpx.HTTPError:
+            return None
+
+    sources = Sources(shared(page), shared(book), shared(trades), shared(clock))
     traders = []
 
     def make_trader(name: str, out: Path, model: str, vision: Any = None, **noted: Any) -> Trader:

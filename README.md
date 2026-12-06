@@ -46,7 +46,9 @@ to 21 November 2026. In short:
 - **Paper trading** on where the model and Kalshi's prop markets disagree (decision, distance,
   "lasts") made money in backtests and in paper replays of 41 past cards (+30.6% at $100 a
   card, +10.8% to +50.3%); the two live paper cards in October, at $1,000 a card with the
-  previous model, lost $774 and $84.
+  previous model, lost $774 and $84. The third, on 5 December at $100 a card, ran while UFC's
+  feed was about ten minutes behind the fights; re-scored from its live orders with the 5-cent
+  price floor added after it, the card made +$26 on $110 (+24%).
 - **Video:** the fight clock, poses and which fighter is which work on broadcast uploads; the
   position rule (seconds at distance, in the clinch and on the ground) passed a test fixed in
   advance on 45 unseen fights; a strike spotter learned from UFC's per-round counts did not
@@ -779,6 +781,42 @@ by the rule fixed in advance. It has not been adopted. The simulator's chance, w
 trader reads, did not move (-0.0004, -0.0038 to +0.0033). And on the 69 round breaks after
 10 October the same version was 0.0130 worse as read (+0.0003 to +0.0253), and 0.0333 worse on
 the 18 breaks replayed from the trader's own readings (+0.0035 to +0.0655).
+
+### The third live paper card (5 December)
+
+UFC Fight Night: Adesanya vs. Kopylov had 14 fights, all with Kalshi markets, and one paper trader
+at $100 a card: $5 a buy, $40 of the prop rules' $100 kept for the main card, and the winner
+rule's own $100. The run started itself at 09:30 on a laptop left on, and settled itself after
+the card. The feed answered 12,602 of 12,658 reads (56 HTTP 502s, recovered) and the trader acted
+at all 26 round breaks, 30 to 58 s after the bell. Settled on Kalshi's results, the 17 prelim
+buys at ordinary prices made +$60 on $75, while 15 buys at $0.01 and the 8 main-card buys at
+ordinary prices all lost.
+
+UFC's feed fell behind the fights. On the first four it logged each fight's end within two
+minutes of the moment Kalshi's winner market settled; from the fifth on it logged the end 8 to 10
+minutes after the market was sure, decisions included, and the market can't know a decision
+before the scorecards. For most of the card the trader read each round about ten minutes late
+while the market priced what had happened since, so a $0.01 ask was a fighter who had already
+lost.
+
+The trader now skips any buy whose best ask is under $0.05 (`--floor`, on by default; `--floor 0`
+turns it off; the winner rule's sells aren't affected). Taken from the live run's own orders,
+the card with the floor made +$25.98 on $110, +24%. The trader ran without the floor, so this
+figure is a re-score, and the money the skipped buys would have freed is left unspent. On the 74 replayed cards the floor costs money:
+the prop rules make +$904 instead of +$969, and the winner rule +$115 instead of +$609, because
+the floor removes the one $0.01 winner buy that paid $495. Those replays assume a feed 10 s
+behind the cage. The floor stays on, and each later card is scored with and without it from the
+same orders.
+
+The floor catches a late feed only when the market has already gone to a cent. The trader now
+also reads an independent fight clock at every break: Kalshi's public live data for each fight,
+which comes from OpticOdds rather than UFC, and gives the current round and whether the fight
+is over. After round k the fight should be in the break or in round k + 1; when the clock is in
+round k + 2 or has the fight over, the trader buys nothing at that break and logs why. All 14
+fights of this card had a clock and all 14 now read closed; on 11 its last round matches UFC's,
+and the other 3 carry no round at all, so for fights like those the check can only catch the
+end. It hasn't run on a live card yet, so its timing is still unchecked; every break logs the
+clock's reading, and the next card will show whether it catches a late feed.
 
 ### The model checked against the video
 

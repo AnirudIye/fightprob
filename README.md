@@ -38,11 +38,6 @@ to 21 November 2026. In short:
   pre-fight favourite and 70.4% for the stat-sheet leader (both gaps exclude zero). Either of
   the previous model's two strongest parts on its own, the simulator or the boosted classifier,
   does as well as its full stack.
-- **The market is better.** At the bell Kalshi's price is 4.2 points more accurate (1.2 to
-  7.6) on the 814 round breaks it priced, and the round statistics add nothing detectable to it.
-  The current model trails by the same 4.2 points and by 0.038 in log-loss where the previous
-  one trailed by 0.046. On the 110 round breaks of the 58 newest fights the order flips: the
-  model's log-loss is 0.4576 against Kalshi's 0.5077.
 - **Paper trading** on where the model and Kalshi's prop markets disagree (decision, distance,
   "lasts") made money in backtests and in paper replays of 41 past cards (+30.6% at $100 a
   card, +10.8% to +50.3%); the two live paper cards in October, at $1,000 a card with the
